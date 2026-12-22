@@ -1,0 +1,55 @@
+wake	hey claude
+torch	hey claude turn on the flashlight
+time	hey claude what time is it
+call	hey claude call mom
+yes	yes
+no	no
+youtube	hey claude open youtube
+whatsapp	hey claude open whatsapp
+timer	hey claude set a timer for ten minutes
+alarm	hey claude set an alarm for seven thirty a m
+volume	hey claude set the volume to fifty percent
+two	hey claude turn on the flashlight and open the camera
+perm	hey claude which apps can use my microphone
+deny	hey claude stop chrome from using my location
+sms	hey claude text sam saying i am running ten minutes late
+back	hey claude go back
+notif	hey claude read my notifications
+remind	hey claude remind me to buy milk in twenty minutes
+wifi	hey claude turn off wifi
+scroll	hey claude scroll down
+insta	hey claude open instagram
+tiktok	hey claude open tiktok
+computer	hey computer what time is it
+jarvis	hey jarvis what time is it
+buddy	okay buddy what time is it
+neg1	I was over at the house when they told me about the new car
+neg2	the weather tomorrow will be sunny with a chance of rain in the evening
+neg3	hey no wait you have to know the answer before the over
+neg4	hey Noah are you coming to dinner tonight
+neg5	they know the general over there and he said hello
+cmd	turn on the flashlight
+neg6	hey no problem I will do it over the weekend
+neg7	say no to that and move over a little
+neg8	hey now that is a very nice coat you have on
+neg9	my computer is broken and they need a new one
+neg10	Casanova was a famous Italian and Villanova is a university
+neg11	okay but he said he would hey everybody listen up
+nova	hey nova what time is it
+wakefast	hey claude
+wakeslow	hey claude
+torchfast	hey claude turn on the flashlight
+timeslow	hey claude what time is it
+neg12	all my photos are saved in the cloud and it is getting full
+neg13	hey look at those dark clouds over there
+neg14	hey Claudia are you coming to dinner tonight
+neg15	they closed the shop because the music was too loud
+neg16	the cat clawed the sofa and he called me about it
+neg17	my uncle Claude lives in France with his wife
+neg18	hey could you pass me the salt please
+neg19	he called me yesterday and then he called again today
+neg20	look at the clock it is already a lot later than I thought
+neg21	hey call the plumber because the sink is clogged again
+neg22	hey close the door it is cold outside
+neg23	they call it a day and he calls it a night
+neg24	hey clean up your room and collect the laundry

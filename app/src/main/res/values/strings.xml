@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Nova</string>
+    <string name="screen_control">Nova screen control</string>
+    <string name="screen_control_about">Lets Nova go back, scroll, tap, type and flip switches when you ask it to. Nova looks at the screen only to carry out your command. Nothing is saved, and Nova has no internet access.</string>
+</resources>
