@@ -21,7 +21,6 @@ import com.anthropic.models.beta.AnthropicBeta
 import com.anthropic.models.beta.messages.BetaMessage
 import com.anthropic.models.beta.messages.BetaMessageParam
 import com.anthropic.models.beta.messages.BetaOutputConfig
-import com.anthropic.models.beta.messages.BetaStopReason
 import com.anthropic.models.beta.messages.BetaTool
 import com.anthropic.models.beta.messages.BetaWebSearchTool20260318
 import com.anthropic.models.beta.messages.MessageCreateParams
@@ -38,11 +37,7 @@ class Claude(context: Context, private val store: Store) : Answers {
     private val network = context.getSystemService(ConnectivityManager::class.java)
     private var client: Pair<String, AnthropicClient>? = null
 
-    /** The conversation so far, so "and how tall is it?" works. Forgotten after a few quiet minutes. */
-    private val history = mutableListOf<BetaMessageParam>()
-    private var historySetup = ""
-    private var askedBack = false
-    private var lastAsked = 0L
+    private val conversation = Conversation()
 
     fun online(): Boolean = network.getNetworkCapabilities(network.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
 
@@ -57,31 +52,10 @@ class Claude(context: Context, private val store: Store) : Answers {
     override fun ask(question: String): Answers.Answer {
         val key = store.claudeKey.read() ?: return Answers.Answer("I can't read your Claude key any more. Please add it again in my options.")
         val model = store.claudeModel
-        // Claude's earlier thinking is tied to the exact conversation it came from, so start again rather than trim it.
-        val setup = "${model.id} ${store.searchWeb}"
-        val long = history.size >= 20 && !askedBack
-        if (System.currentTimeMillis() - lastAsked > FORGET_AFTER || historySetup != setup || long) history.clear()
-        historySetup = setup
-        askedBack = false
-
         val time = ZonedDateTime.now()
         val asked = "[${time.format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, HH:mm", Locale.ENGLISH))}, ${time.zone.id}]\n$question"
         return try {
-            val turn = mutableListOf(BetaMessageParam.ofUser(asked))
-            var reply = send(key, model, history + turn)
-            var continued = 0
-            // A long web search can stop half way. Sending it back carries on from there.
-            while (reply.stopReason().orElse(null) == BetaStopReason.PAUSE_TURN && continued++ < 3) {
-                turn += reply.toParam()
-                reply = send(key, model, history + turn)
-            }
-            lastAsked = System.currentTimeMillis()
-            if (reply.stopReason().orElse(null) == BetaStopReason.REFUSAL) return Answers.Answer("Claude can't help with that one.")
-            read(reply).also {
-                // A request to the phone, or an answer cut short, can't be continued from.
-                if (reply.stopReason().orElse(null) == BetaStopReason.END_TURN) { history += turn; history += reply.toParam() }
-                askedBack = it.speech.endsWith("?")
-            }
+            conversation.ask(asked, "${model.id} ${store.searchWeb}") { send(key, model, it) }
         } catch (e: Throwable) {
             // Throwable, because reading an unfamiliar answer can fail with an Error, and that must not stop Nova listening.
             Answers.Answer(problem(e))
@@ -115,22 +89,6 @@ class Claude(context: Context, private val store: Store) : Answers {
         return builder.build().also { client = id to it }
     }
 
-    private fun read(reply: BetaMessage): Answers.Answer {
-        val blocks = reply.content()
-        val searched = blocks.any { it.serverToolUse().isPresent }
-        // Anything said before a search is only "let me look that up".
-        val answer = blocks.drop(blocks.indexOfLast { it.serverToolUse().isPresent || it.webSearchToolResult().isPresent || it.codeExecutionToolResult().isPresent } + 1)
-        val texts = answer.mapNotNull { it.text().orElse(null) }
-        val sources = texts.flatMap { it.citations().orElse(emptyList()) }.mapNotNull { it.webSearchResultLocation().orElse(null) }
-            .map { Answers.Source(it.title().orElse(it.url()), it.url()) }.distinctBy { it.url }.take(5)
-        val command = blocks.firstNotNullOfOrNull { it.toolUse().orElse(null) }?.takeIf { it.name() == PHONE_TOOL }
-            ?.let { (it._input().convert(Map::class.java) as? Map<*, *>)?.get("command") as? String }?.takeIf { it.isNotBlank() }
-        // A web page could contain text meant to make Claude work the phone, so the two never mix.
-        if (command != null && searched) return Answers.Answer(speakable(texts.joinToString("") { it.text() }).ifBlank { "Please ask me for that in a separate sentence." }, sources = sources)
-        val speech = speakable(texts.joinToString("") { it.text() })
-        return Answers.Answer(speech.ifBlank { if (command == null) "Claude didn't have an answer for that." else "" }, command, sources)
-    }
-
     private fun problem(e: Throwable): String {
         Log.w(TAG, "Claude request failed: ${e.javaClass.simpleName}" + if (e is AnthropicServiceException) " ${e.statusCode()} ${e.type().orElse(null)}" else "")
         return when (e) {
@@ -149,8 +107,7 @@ class Claude(context: Context, private val store: Store) : Answers {
 
     companion object {
         private const val TAG = "NovaClaude"
-        private const val PHONE_TOOL = "control_phone"
-        private const val FORGET_AFTER = 5 * 60_000L
+        const val PHONE_TOOL = "control_phone"
         private const val NO_CREDIT = "Your Claude account has run out of credit. Add some in the Claude Console."
 
         /** Test builds point this at a pretend server. */

@@ -74,8 +74,10 @@ Join commands with "and": "Turn on the flashlight and open the camera".
 `net/Claude.kt` uses Anthropic's Java SDK. It asks Claude Opus 5.5 at low effort, or Claude Haiku 5.5 if you pick it in Options.
 It can search the web. If a safety check wrongly stops an Opus question, Anthropic's `fallbacks` option passes it to another model.
 
-Claude can also reword what you said into one of Nova's own commands. Those go through the same switches and lock screen rules,
-Nova always asks before anything that calls, sends, taps, types or deletes, and it ignores a command that came with a web search.
+Claude can also reword what you said into one of Nova's own commands ("It's too dark in here" becomes "Turn on the
+flashlight"). Nova reads the plan out and waits for a yes before doing any of it, and the usual switches and lock screen
+rules still apply. Web pages could hide text meant to steer Claude, so once a conversation includes a web search, Claude
+can only talk until that conversation is forgotten, after five quiet minutes.
 
 ## Build
 

@@ -101,7 +101,7 @@ class Brain(private val phone: Phone, private val answers: Answers? = null, priv
         while (step is Step.Run) step = start(step.command)
         if (step is Step.Ask) {
             pending = step.pending
-            return say((spoken + step.pending.question).joinToString(" "), expectsAnswer = true)
+            return say((spoken + step.pending.question).filter { it.isNotBlank() }.joinToString(" "), expectsAnswer = true)
         }
         if (step is Step.Done) spoken += step.speech
         return if (queue.isEmpty()) say(spoken.filter { it.isNotBlank() }.joinToString(" ")) else run(spoken.toList().also { spoken.clear() })
@@ -169,6 +169,10 @@ class Brain(private val phone: Phone, private val answers: Answers? = null, priv
     private fun perform(command: Command): Step = Step.Done(phone.perform(command))
 
     private fun ask(question: String, answer: (String) -> Step): Step = Step.Ask(Pending(question, answer = answer))
+
+    /** Commands that always check with the user while [careful] is set. */
+    private fun asksAnyway(command: Command) = command is Command.Call || command is Command.Text || command is Command.Tap ||
+        command is Command.TypeText || command == Command.DeleteNotes || command == Command.ClearReminders || command is Command.ChangePermission
 
     private fun confirm(question: String, declined: String, action: () -> Step): Step =
         Step.Ask(Pending(question, yesNo = true) { answer ->
@@ -314,8 +318,17 @@ class Brain(private val phone: Phone, private val answers: Answers? = null, priv
             val commands = parser.parseAll(answer.command)
             if (commands.any { it is Command.Unknown || it == Command.StopListening }) return Step.Done(answer.speech.ifBlank { "Your phone can't do that yet." })
             careful = true
-            queue += commands
-            return Step.Done(answer.speech)
+            // Claude only suggests. The user hears what will happen and says yes first, unless every step already asks
+            // on its own, so a call isn't questioned twice.
+            if (commands.all(::asksAnyway)) {
+                queue += commands
+                return Step.Done(answer.speech)
+            }
+            val plan = answer.command.trim().trimEnd('.').replace(Regex("(?i)\\s+and then\\s+"), ", then ").replaceFirstChar { it.lowercase() }
+            return confirm("${answer.speech} Should I $plan?".trim(), "Okay, I won't.") {
+                queue += commands
+                Step.Done("")
+            }
         }
         // Claude asked something back, so keep listening.
         if (answer.speech.endsWith("?")) return ask(answer.speech) { askClaude(claude, raw) }

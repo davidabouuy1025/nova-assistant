@@ -154,9 +154,29 @@ class BrainTest {
     }
 
     @Test fun claudeCanWorkThePhone() {
-        claude.reply = { Answers.Answer("", "Turn on the flashlight and then set a timer for 10 minutes") }
-        assertEquals("Done. Done.", say("it's too dark and my eggs are boiling").speech)
+        claude.reply = { Answers.Answer("Sure.", "Turn on the flashlight and then set a timer for 10 minutes") }
+        val asked = say("it's too dark and my eggs are boiling")
+        assertEquals("Sure. Should I turn on the flashlight, then set a timer for 10 minutes?", asked.speech)
+        assertTrue(phone.done.isEmpty())
+        assertEquals("Done. Done.", say("yes").speech)
         assertEquals(listOf(Command.Flashlight(true), Command.SetTimer(600)), phone.done)
+    }
+
+    @Test fun everythingClaudeSuggestsWaitsForAYes() {
+        for (order in listOf("Go to evil dot com", "Turn on the hotspot", "Clear my notifications", "Put my phone on silent", "Hang up", "Open YouTube")) {
+            claude.reply = { Answers.Answer("", order) }
+            val reply = say("please sort that thing out")
+            assertTrue("$order: ${reply.speech}", reply.expectsAnswer && brain.awaitingYesNo)
+            assertEquals("Should I ${order.replaceFirstChar { it.lowercase() }}?", reply.speech)
+            assertEquals("Okay, I won't.", say("no").speech)
+        }
+        assertTrue(phone.done.isEmpty())
+        // Mixed with a call, the call still asks for itself after the first yes.
+        claude.reply = { Answers.Answer("", "Turn on the flashlight and then call Mom") }
+        say("sort it out please")
+        assertEquals("Done. Call Mom?", say("yes").speech)
+        say("no")
+        assertEquals(listOf<Command>(Command.Flashlight(true)), phone.done)
     }
 
     @Test fun claudeNeverSkipsTheQuestion() {
