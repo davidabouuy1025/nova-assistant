@@ -8,7 +8,8 @@ You can pick a different wake phrase in **Options**.
 
 ## What leaves the phone
 
-Speech recognition runs inside the app (Vosk, about 40 MB, bundled), so sound never leaves the phone.
+Speech recognition runs inside the app (about 55 MB of models, bundled), so sound never leaves the phone. The model that
+writes down what you say was trained on Malaysian speech.
 
 Nova uses the internet for one thing: when it doesn't understand a sentence and you've added a Claude key, it sends Claude
 the words of that sentence, the date and time, your time zone, and the last few questions and answers. It never sends your
@@ -88,7 +89,7 @@ $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 .\gradlew.bat assembleRelease
 ```
 
-The APK is `app/build/outputs/apk/release/app-release.apk`, signed with this computer's debug key. `Nova-2.0.apk` is a ready-built copy.
+The APK is `app/build/outputs/apk/release/app-release.apk`, signed with the key in the `nova-signing` folder next to this project. `Nova-2.3.apk` is a ready-built copy.
 
 Tests: `.\gradlew.bat testDebugUnitTest` for understanding and conversation, `.\gradlew.bat connectedDebugAndroidTest`
 for speech recognition on a connected phone or emulator.
@@ -106,5 +107,8 @@ for speech recognition on a connected phone or emulator.
 
 ## Credits
 
-Speech recognition: [Vosk](https://alphacephei.com/vosk/) and its small US English model. Answers: the Claude API.
+Speech recognition: [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 2.0.4, with
+[Tiny-Malaysian-STT-Transducer](https://huggingface.co/Scicom-intl/Tiny-Malaysian-STT-Transducer) for words, the
+sherpa-onnx GigaSpeech keyword model for the wake phrase, and Silero VAD for telling speech from silence.
+Answers: the Claude API.
 This app is not made by Anthropic.

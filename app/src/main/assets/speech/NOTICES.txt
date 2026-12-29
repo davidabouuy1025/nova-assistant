@@ -1,0 +1,16 @@
+Nova's speech recognition uses these, unchanged except for Nova's own list of wake phrases and hints:
+
+sherpa-onnx 2.0.4, Apache License 2.0
+https://github.com/k2-fsa/sherpa-onnx
+
+Tiny-Malaysian-STT-Transducer by Scicom, Apache License 2.0
+https://huggingface.co/Scicom-intl/Tiny-Malaysian-STT-Transducer
+
+sherpa-onnx-kws-zipformer-gigaspeech-3.3M, Apache License 2.0
+https://www.modelscope.cn/models/pkufool/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01
+
+Silero VAD, MIT License
+https://github.com/snakers4/silero-vad
+
+Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0
+MIT License: https://opensource.org/license/mit

@@ -41,7 +41,9 @@ class CommandParser(private val now: () -> LocalDateTime = LocalDateTime::now) {
 
     /** Fixes the ways the speech model spells things, and drops politeness. */
     fun clean(heard: String): String {
-        var t = " " + heard.lowercase().replace(Regex("[^\\p{L}\\p{N}'.:+ ]"), " ").replace(Regex("[.](?!\\d)"), " ") + " "
+        var t = heard.lowercase().replace('’', '\'').replace("%", " percent ").replace(Regex("(?<=\\d),(?=\\d{3}\\b)"), "")
+        for ((from, to) in writtenTimes) t = t.replace(from, to)
+        t = " " + t.replace(Regex("[^\\p{L}\\p{N}'.:+ ]"), " ").replace(Regex("[.](?!\\d)"), " ").replace(Regex("\\s+"), " ") + " "
         for ((from, to) in spellings) t = t.replace(from, to)
         t = t.replace(Regex("\\s+"), " ").trim()
         var before: String
@@ -485,10 +487,35 @@ class CommandParser(private val now: () -> LocalDateTime = LocalDateTime::now) {
         )
         private val leadOut = Regex("(?<=\\S) (please|for me|right now|now|thanks|thank you|will you|would you)$")
 
+        /** The speech model writes "7:30am", "7.30 a.m." and even "seven.30", which all mean the same. */
+        private val writtenTimes = listOf(
+            Regex("\\b([ap])\\.? ?m\\b\\.?") to "$1m",
+            Regex("(?<=\\d)(?=[ap]m\\b)") to " ",
+            Regex("\\b(\\d{1,2})[.:](\\d\\d)(?= [ap]m\\b)") to "$1 $2",
+            Regex("\\b([a-z]+)[.:](\\d\\d)\\b") to "$1 $2",
+        )
+
         /** Sentences the model really does mishear, taken from recordings. Each needs enough context to be safe. */
         private val soundAlikes = listOf(
+            // It likes to put commands in the past tense: "turned on the flashlight".
+            Regex("(?<=^|and |then )turned (?=(on|off|up|down|the|my|it)\\b)") to "turn ",
+            Regex("(?<=^|and |then )(opened|open and|opening) (?=\\S)") to "open ",
+            Regex("(?<=^|and |then )(called|calling) (?=\\S)") to "call ",
+            Regex("(?<=^|and |then )(played) (?=\\S)") to "play ",
+            Regex("^(scrolled|growled|grow|crawl|scowl|scroll it|school) (?=(up|down)$)") to "scroll ",
+            Regex("(?<=\\bto )(by|bye) (?=\\S)") to "buy ",
+            Regex("^setting (?=((an?|the) )?(alarm|larm|timer|reminder|volume|brightness)\\b)") to "set ",
+            Regex("^could (?=(read|open|set|turn|play|call|text|remind|check|show) )") to "", // "Claude, read..."
+            Regex("^(read|check) (my|me|the) (own(er)? \\w+|(in)?vitations?|vacations?)$") to "read my notifications",
+            Regex("^(was|what) the (weather|whether|rather)\\b") to "what's the weather",
+            Regex("(?<=\\b(volume|brightness) to )(this|the) (?=\\S)") to "",
+            Regex("^(reminded|reminds|reminding) (?=me\\b)") to "remind ",
+            Regex("^(said|sent|that|sat|set) (in )?(a|an|the) (?=(larm|lamb|lam)\\b)") to "set an ",
+            Regex("\\b(larm|a larm|alarms) (?=for\\b)") to "alarm ",
+            Regex("(?<=^(stop|stopped) )([ck]h?r[a-z]{1,2}mm?e?|crowd)(?= from\\b)") to "chrome",
+            Regex("^(the )?(work|one|what) times?,? (is it|visit|missed)$") to "what time is it",
             Regex("^(said|sent|that|sat) (?=(the |my )?(volume|brightness|sound)\\b)") to "set ",
-            Regex("^(said|sent|that|sat) (in )?(a|an|and|the) (?=(alarm|timer|reminder)\\b)") to "set an ",
+            Regex("^(said|sent|that|sat|set|at) (in )?(a|an|and|the) (?=(alarm|timer|reminder)\\b)") to "set an ",
             Regex("(?<=\\b(volume|brightness)) (two|too) (?=(\\d|ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|a hundred|one hundred|max|full|half))") to " to ",
             Regex("^(stuff|stopped) (?=.+ from (using|accessing|seeing|reading)\\b)") to "stop ",
             Regex("^(turn|switch) (on|off) (why|wife|y)( i| fi| fight| fire| five| find)?$") to "$1 $2 wifi",

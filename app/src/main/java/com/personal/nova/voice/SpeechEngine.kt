@@ -1,26 +1,19 @@
 package com.personal.nova.voice
 
-import android.content.Context
 import android.util.Log
-import org.json.JSONArray
-import org.json.JSONObject
-import org.vosk.LibVosk
-import org.vosk.LogLevel
-import org.vosk.Model
-import org.vosk.Recognizer
-import java.io.File
-import kotlin.math.abs
+import com.k2fsa.sherpa.onnx.OnlineStream
 import kotlin.math.sqrt
 
 /**
  * Listens to the microphone on its own thread.
  *
  * While waiting it only looks for the wake phrase, and skips silence completely to save battery. After the wake
- * phrase the same audio goes to the full recogniser, phrase included, so "hey claude turn on the flashlight" works
- * in one breath. The phrase is then removed from the text, which is more reliable than cutting the sound.
+ * phrase it records until the speaker pauses, then writes the whole recording down, phrase included, so "hey claude
+ * turn on the flashlight" works in one breath. The phrase is then removed from the text, which is more reliable than
+ * cutting the sound.
  */
 class SpeechEngine(
-    private val model: Model,
+    private val models: SpeechModels,
     wakePhrase: String,
     private val events: Events,
     private val openInput: () -> AudioInput = { AudioInputs.open() },
@@ -35,7 +28,8 @@ class SpeechEngine(
         fun onMicrophoneProblem(message: String)
     }
 
-    enum class Listening { COMMAND, YES_NO, DICTATION }
+    /** What is expected, and the tenths of a second of silence that end it. Dictation leaves more room to think. */
+    enum class Listening(val pause: Int, val longest: Int) { COMMAND(9, 200), YES_NO(6, 60), DICTATION(15, 280) }
 
     private sealed interface Mode {
         data object Wake : Mode
@@ -43,23 +37,25 @@ class SpeechEngine(
         data class Active(val kind: Listening, val cue: Boolean = true) : Mode
     }
 
-    private val wake = WakeWord(model, wakePhrase)
+    private val phrase = WakePhrase(wakePhrase)
+    private val wake = WakeWord(models, wakePhrase)
+    private val voice = VoiceDetector(models.voiceDetector())
     private val gate = SoundGate()
     @Volatile private var running = true
     @Volatile private var requested: Mode? = null
     @Volatile private var suspended = false
     private var mode: Mode = Mode.Wake
-    private var active: Recognizer? = null
-    private var samplesActive = 0
-    private var heardAnything = false
+
+    // All counted in frames, which are tenths of a second.
+    private val sound = ArrayList<ShortArray>()
+    private var elapsed = 0
+    private var quiet = 0
+    private var spoken = 0
+    /** How much of [sound] is the wake phrase, or 0 when it wasn't said. */
+    private var phraseFrames = 0
+    private var spokenAfterPhrase = 0
     private var cueGiven = false
-    private var quietFrames = 0
-    private var framesSinceStart = 0
-    /** The wake phrase, kept back while it isn't clear yet whether a command follows. */
-    private var held: ShortArray? = null
-    private var startsWithPhrase = false
-    private val firstSentence = mutableListOf<ShortArray>()
-    private var phraseLength = 0
+    private var nextPartial = 0
     private val thread = Thread(::loop, "nova-ears")
 
     fun start() = thread.start()
@@ -83,7 +79,7 @@ class SpeechEngine(
 
     private fun loop() {
         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO)
-        val frame = ShortArray(SAMPLE_RATE / 10)
+        val frame = ShortArray(FRAME)
         var input: AudioInput? = null
         var failures = 0
         while (running) {
@@ -111,43 +107,34 @@ class SpeechEngine(
                 continue
             }
             requested?.let { requested = null; enter(it) }
-            when (mode) {
+            when (val now = mode) {
                 Mode.Muted -> Unit
                 Mode.Wake -> waitStep(frame, n)
-                is Mode.Active -> commandStep(frame, n)
+                is Mode.Active -> commandStep(now, frame, n)
             }
         }
         input?.close()
-        active?.close()
         wake.close()
+        voice.close()
     }
 
     private fun enter(next: Mode) {
         mode = next
-        active?.close()
-        active = null
         wake.reset()
         gate.reset()
-        if (next is Mode.Active) begin(next)
+        voice.reset()
+        elapsed = 0
+        cueGiven = (next as? Mode.Active)?.cue == false
+        startOver()
     }
 
-    private fun begin(next: Mode.Active) {
-        val kind = next.kind
-        active = when (kind) {
-            Listening.YES_NO -> Recognizer(model, SAMPLE_RATE.toFloat(), YES_NO)
-            else -> Recognizer(model, SAMPLE_RATE.toFloat())
-        }.apply {
-            // Seconds of silence that end a sentence. Dictation leaves more room to think.
-            if (kind == Listening.DICTATION) setEndpointerDelays(8f, 1.4f, 30f) else setEndpointerDelays(8f, 0.7f, 20f)
-        }
-        samplesActive = 0
-        heardAnything = false
-        cueGiven = !next.cue
-        quietFrames = 0
-        framesSinceStart = 0
-        held = null
-        startsWithPhrase = false
-        firstSentence.clear()
+    private fun startOver() {
+        sound.clear()
+        quiet = 0
+        spoken = 0
+        phraseFrames = 0
+        spokenAfterPhrase = 0
+        nextPartial = FIRST_PARTIAL
     }
 
     private fun waitStep(frame: ShortArray, n: Int) {
@@ -156,129 +143,110 @@ class SpeechEngine(
             Log.i(TAG, "Wake phrase heard")
             enter(Mode.Active(Listening.COMMAND))
             events.onWake()
-            startsWithPhrase = true
-            phraseLength = hit.phraseLength
-            // The phrase may already be followed by silence, or by a whole short command and then silence.
-            for (from in hit.audio.indices step TENTH) {
-                quietFrames = if (gate.isLoud(hit.audio, minOf(from + TENTH, hit.audio.size), from)) 0 else quietFrames + 1
-            }
-            val sinceThePhrase = (hit.audio.size - hit.phraseLength) / TENTH
-            if (quietFrames >= 2 && quietFrames >= sinceThePhrase - 2) held = hit.audio else activeStep(hit.audio, hit.audio.size)
+            // The phrase may already be followed by silence, or by the start of a command.
+            phraseFrames = hit.phraseLength / FRAME + 1
+            for (from in hit.audio.indices step FRAME) take(hit.audio.copyOfRange(from, minOf(from + FRAME, hit.audio.size)))
             return
         }
     }
 
+    private fun take(chunk: ShortArray) {
+        sound += chunk
+        if (voice.hears(chunk, chunk.size)) {
+            quiet = 0
+            spoken++
+            if (sound.size > phraseFrames + PHRASE_TAIL) spokenAfterPhrase++
+        } else quiet++
+    }
+
     /** One tenth of a second from the microphone, while taking a command. */
-    private fun commandStep(frame: ShortArray, n: Int) {
-        framesSinceStart++
-        val loud = gate.isLoud(frame, n)
-        quietFrames = if (loud) 0 else quietFrames + 1
-        val phrase = held ?: return activeStep(frame, n)
-        val sound = phrase + frame.copyOf(n)
-        // Still quiet, so this may be the phrase on its own. Answering that needs no recognition at all.
-        if (!loud && quietFrames < HOLD_BACK) {
-            held = sound
-            if (cueDue()) giveCue()
-        } else {
-            held = null
-            activeStep(sound, sound.size)
-        }
-    }
-
-    /** Goes by the sound as well as the words, which arrive late. Otherwise the cue would talk over the command. */
-    private fun cueDue() = !heardAnything && !cueGiven && (quietFrames >= CUE_AFTER || framesSinceStart >= CUE_ANYWAY)
-
-    private fun giveCue() {
-        cueGiven = true
-        events.onReady(startsWithPhrase)
-    }
-
-    private fun activeStep(frame: ShortArray, n: Int) {
-        val recognizer = active ?: return
-        samplesActive += n
-        if (startsWithPhrase) firstSentence += frame.copyOf(n)
-        val seconds = samplesActive / SAMPLE_RATE.toFloat()
-        if (recognizer.acceptWaveForm(frame, n)) {
-            val text = sentence(JSONObject(recognizer.result).optString("text"))
-            if (text.isNotEmpty()) return finish(text)
-            heardAnything = false
-        } else {
-            val partial = words(JSONObject(recognizer.partialResult).optString("partial"))
-            if (partial.isNotEmpty()) {
-                heardAnything = true
-                events.onPartial(partial)
-            }
-        }
-        if (cueDue()) giveCue()
-        if ((!heardAnything && seconds > 7f) || seconds > 40f) {
-            val text = sentence(JSONObject(recognizer.finalResult).optString("text"))
-            if (text.isNotEmpty()) finish(text) else {
+    private fun commandStep(now: Mode.Active, frame: ShortArray, n: Int) {
+        elapsed++
+        take(frame.copyOf(n))
+        val onlyPhrase = phraseFrames > 0 && spokenAfterPhrase < ENOUGH
+        if (spoken < ENOUGH && phraseFrames == 0) {
+            // Nobody has spoken yet, so keep just enough that the first word isn't cut off.
+            while (sound.size > KEEP) sound.removeAt(0)
+            if (elapsed >= CUE_AFTER) giveCue(called = false)
+            if (elapsed >= GIVE_UP) {
                 enter(Mode.Muted)
                 events.onSilence()
             }
+            return
+        }
+        if (quiet >= (if (onlyPhrase) CUE_AFTER else now.kind.pause) || sound.size >= now.kind.longest) return conclude(now, onlyPhrase)
+        if (sound.size >= nextPartial && quiet < 2 && !onlyPhrase) {
+            val started = System.nanoTime()
+            val text = tidy(withoutPhrase(models.transcribe(all())))
+            if (text.isNotEmpty()) events.onPartial(text)
+            // On a slow phone this shows less often, so that it never falls behind the microphone.
+            val took = ((System.nanoTime() - started) / 100_000_000).toInt()
+            nextPartial = sound.size + maxOf(BETWEEN_PARTIALS, took * 4)
         }
     }
 
-    private fun finish(text: String) {
-        enter(Mode.Muted)
-        events.onHeard(text)
+    private fun conclude(now: Mode.Active, onlyPhrase: Boolean) {
+        var text = tidy(withoutPhrase(models.transcribe(all())))
+        if (now.kind == Listening.YES_NO) text = yesOrNo(text)
+        // The end of the phrase itself, written as a word of its own.
+        if (onlyPhrase && !text.contains(' ')) text = ""
+        if (text.isNotEmpty()) {
+            enter(Mode.Muted)
+            return events.onHeard(text)
+        }
+        val called = phraseFrames > 0
+        startOver()
+        giveCue(called)
     }
 
-    private fun words(text: String) = tidy(if (startsWithPhrase) wake.removePhrase(text) else text)
-
-    private fun sentence(text: String): String {
-        // Only the first sentence can contain the wake phrase.
-        // It may also be said again out of habit, when a command was already expected.
-        if (!startsWithPhrase) return tidy(if (wake.opens(text)) wake.removePhrase(text) else text)
-        startsWithPhrase = false
-        if (text.isBlank() || wake.contains(text)) return tidy(wake.removePhrase(text))
-        // Said quickly, "nova text sam" can come out as "no vertex sam". Listen again from where the phrase ended.
-        val all = firstSentence.flatMap { it.asIterable() }.toShortArray()
-        val command = all.copyOfRange(phraseLength.coerceAtMost(all.size), all.size)
-        return tidy(transcribe(model, command))
+    private fun giveCue(called: Boolean) {
+        if (cueGiven) return
+        cueGiven = true
+        elapsed = 0
+        events.onReady(called)
     }
 
-    /** The model writes "huh" or "the" for breaths and clicks. */
-    private fun tidy(text: String) = text.replace("[unk]", " ").replace(Regex("\\s+"), " ").trim()
-        .let { if (it in setOf("huh", "the", "a", "uh", "hm", "hmm")) "" else it }
+    private fun all(): ShortArray {
+        val whole = ShortArray(sound.sumOf { it.size })
+        var at = 0
+        for (part in sound) { part.copyInto(whole, at); at += part.size }
+        return whole
+    }
+
+    /** The phrase may also be said again out of habit, when a command was already expected. */
+    private fun withoutPhrase(text: String): String {
+        // "He got..." may be part of a message being dictated, but not of a command.
+        val again = phrase.opens(text) || ((mode as? Mode.Active)?.kind == Listening.COMMAND && phrase.mayBe(text, ended = false))
+        return if (phraseFrames > 0 || again) phrase.remove(text) else text
+    }
 
     companion object {
         private const val TAG = "NovaSpeech"
-        private const val TENTH = SAMPLE_RATE / 10
-        /** In tenths of a second. In a noisy room it never gets quiet, so the cue then comes after a fixed time. */
+        internal const val FRAME = SAMPLE_RATE / 10
+        // In tenths of a second.
         private const val CUE_AFTER = 8
-        private const val CUE_ANYWAY = 18
-        private const val HOLD_BACK = 12
-        private val YES_NO = JSONArray(
-            listOf(
-                "yes", "yeah", "yep", "yes please", "sure", "okay", "correct", "do it", "send it", "go ahead", "call",
-                "no", "nope", "no thanks", "don't", "stop", "cancel", "never mind", "change it", "[unk]",
-            )
-        ).toString()
+        private const val GIVE_UP = 70
+        private const val KEEP = 5
+        private const val ENOUGH = 2
+        /** The phrase is reported as ending a little before its sound does. */
+        private const val PHRASE_TAIL = 4
+        private const val FIRST_PARTIAL = 8
+        private const val BETWEEN_PARTIALS = 5
 
-        /** Unpacks the bundled speech model on first run, then loads it. Slow, so call it off the main thread. */
-        fun loadModel(context: Context): Model {
-            LibVosk.setLogLevel(LogLevel.WARNINGS)
-            val version = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime.toString()
-            val dir = File(context.filesDir, "model")
-            val marker = File(context.filesDir, "model.ready")
-            if (!marker.exists() || marker.readText() != version) {
-                marker.delete()
-                dir.deleteRecursively()
-                copy(context, "model", dir)
-                marker.writeText(version)
-            }
-            return Model(dir.absolutePath)
-        }
+        /** Breaths and clicks can come out as one of these. */
+        private val noise = setOf("huh", "the", "a", "uh", "um", "hm", "hmm", "mm", "ah", "oh", "eh", "you", "and")
 
-        private fun copy(context: Context, from: String, to: File) {
-            val children = context.assets.list(from).orEmpty()
-            if (children.isEmpty()) {
-                context.assets.open(from).use { source -> to.outputStream().use { source.copyTo(it) } }
-            } else {
-                to.mkdirs()
-                children.forEach { copy(context, "$from/$it", File(to, it)) }
-            }
+        internal fun tidy(text: String) = text.replace("[unk]", " ").replace("\"", "").replace(Regex("\\s+"), " ").trim()
+            .let { if (it.lowercase().trim('.', ',', '!', '?', ' ') in noise || it.none(Char::isLetterOrDigit)) "" else it }
+
+        private val yes = setOf("yes", "ya", "yah", "yeah", "yep", "yup", "yas", "yea", "boleh", "betul")
+        private val no = setOf("no", "note", "not", "know", "now", "nor", "noh", "nope", "nah", "tak", "tidak", "taknak", "jangan")
+
+        /** One short word is easy to mishear, but only two answers are likely. Anything longer is left alone. */
+        internal fun yesOrNo(text: String): String = when (text.lowercase().filter { it.isLetter() }) {
+            in yes -> "yes"
+            in no -> "no"
+            else -> text
         }
     }
 }
@@ -309,160 +277,127 @@ class SoundGate {
         return (before.toList() + listOf(chunk)).also { before.clear() }
     }
 
-    /** Whether this is louder than the room usually is. */
-    fun isLoud(frame: ShortArray, to: Int, from: Int = 0): Boolean {
+    /** Whether this is louder than the room usually is. Kept low, so that speaking softly or from across the room is enough. */
+    private fun isLoud(frame: ShortArray, n: Int): Boolean {
         var sum = 0.0
-        for (i in from until to) sum += frame[i].toDouble() * frame[i]
-        val loudness = sqrt(sum / (to - from).coerceAtLeast(1))
+        for (i in 0 until n) sum += frame[i].toDouble() * frame[i]
+        val loudness = sqrt(sum / n.coerceAtLeast(1))
         // Follows the room: drops quickly to a quieter level, and creeps up slowly in a noisy one.
         floor = if (loudness < floor) floor * 0.7 + loudness * 0.3 else minOf(floor * 1.01 + 0.5, 3_000.0)
-        return loudness > floor * 1.6 + 40
+        return loudness > floor * 1.4 + 15
     }
 
     private companion object {
-        const val HOLD = 12 // tenths of a second
-        const val KEEP = 5
+        const val HOLD = 15 // tenths of a second
+        const val KEEP = 6
     }
 }
 
 /**
- * Finds the wake phrase in a stream of sound, in two steps. A tiny recogniser that knows only the phrase and some
- * sound-alikes runs all the time. When it thinks it heard the phrase, the full recogniser listens to the same
- * moment again and has to agree, which is what stops "hey Noah" or "they know" from waking Nova.
+ * Finds the wake phrase in a stream of sound, in two steps. A tiny model that knows only the phrase runs all the time,
+ * and is set to speak up at the slightest resemblance. The full speech model then writes down the same moment, which is
+ * what stops "Hey Claudia" or "he called" from waking Nova.
  */
-class WakeWord(private val model: Model, phrase: String) : AutoCloseable {
-    private val words = phrase.split(" ")
-    /** The phrase, and what the small recogniser may take it for. */
-    private val variants = (listOf(words.last()) + VARIANTS[words.last()].orEmpty()).map { words.dropLast(1) + it }
-    private val recognizer = Recognizer(
-        model, SAMPLE_RATE.toFloat(), JSONArray(variants.map { it.joinToString(" ") } + DECOYS.filter { it != phrase } + "[unk]").toString(),
-    ).apply {
-        setWords(true)
-        setPartialWords(true)
-        // A short silence ends the phrase, so the answer comes quickly.
-        setEndpointerDelays(5f, 0.25f, 20f)
-    }
+class WakeWord(private val models: SpeechModels, phrase: String) : AutoCloseable {
+    private val text = WakePhrase(phrase)
+    private val spotter = models.spotter(phrase)
+
+    /**
+     * The first model hears sound in fixed steps, and can miss a phrase that falls awkwardly across them. So it listens
+     * four times over, a quarter of a step apart. This only costs battery while there is sound.
+     */
+    private val ears = List(4) { Ear(it) }
+    private class Ear(val startsAt: Int) { var stream: OnlineStream? = null }
 
     /** Recent audio, so nothing said right after the phrase is lost. */
     private val recent = ArrayDeque<ShortArray>()
-
-    /** Every sample since the recogniser was made. Its word times keep counting through a reset, so this must too. */
     private var fed = 0L
-    private var dirty = false
-    private var seenFor = 0
-    private var rejectedAt = NEVER
+    private var frames = 0
+
+    /** What may be the phrase, and how many more frames have been heard since. */
+    private var maybe: Hit? = null
+    private var since = 0
+
+    /** Whether other words could be read at some point, so that a blank later on is no reason to believe it was the phrase. */
+    private var readOther = false
 
     /** [audio] runs from just before the phrase up to now. The phrase itself ends after [phraseLength] samples. */
-    class Hit(val audio: ShortArray, val phraseLength: Int)
+    class Hit(val audio: ShortArray, val phraseLength: Int, internal val likely: Boolean)
 
     /** Returns a hit once the phrase is heard, and null until then. */
     fun accept(chunk: ShortArray): Hit? {
-        dirty = true
+        val hit = maybe?.let { Hit(it.audio + chunk, it.phraseLength, it.likely) } ?: spot(chunk) ?: return null
+        if (maybe == null) {
+            since = 0
+            readOther = false
+        } else since++
+        maybe = hit
+        // Often there is too little sound to go by at first, so an unclear answer gets a little more time.
+        if (since !in LOOKS) return null
+        val heard = models.transcribe(hit.audio)
+        val blank = heard.none { it.isLetter() }
+        // With nothing written down at all, it is worth waiting longer for something to go by.
+        val last = since == LOOKS.last() || (since >= USUALLY_ENOUGH && !blank)
+        val denied = text.denies(heard)
+        val sure = !denied && (text.resembles(heard, ended = last) || text.mayBe(heard, ended = last))
+        if (!sure && heard.split(" ").count { word -> word.any { it in 'a'..'z' || it in 'A'..'Z' } } > 2) readOther = true
+        if (!sure && !denied && !last) return null
+        maybe = null
+        // Nothing readable written down says nothing either way, so then the first model is believed if it was clear.
+        if (sure || (!denied && hit.likely && !readOther && heard.none { it in 'a'..'z' || it in 'A'..'Z' })) return hit
+        Log.i("NovaSpeech", "Sounded a little like the wake phrase, but wasn't it")
+        return null
+    }
+
+    private fun spot(chunk: ShortArray): Hit? {
         recent += chunk
         fed += chunk.size
-        while (recent.sumOf { it.size } > SAMPLE_RATE * 3) recent.removeFirst()
-
-        val ended = recognizer.acceptWaveForm(chunk, chunk.size)
-        val json = JSONObject(if (ended) recognizer.result else recognizer.partialResult)
-        val span = json.optJSONArray(if (ended) "result" else "partial_result")?.let(::phraseSpan)
-        seenFor = if (span == null) 0 else seenFor + 1
-        // Wait for a little more sound, so the second check hears how the last word really ends.
-        val settled = ended || seenFor >= SETTLE
-        if (span == null || !settled || abs(span.first - rejectedAt) < 0.3) {
-            if (ended) reset()
-            return null
-        }
-        val all = recent.flatMap { it.asIterable() }.toShortArray()
-        fun index(seconds: Double) = ((seconds * SAMPLE_RATE).toLong() - (fed - all.size)).coerceIn(0, all.size.toLong()).toInt()
-        val fromPhrase = all.copyOfRange(index(span.first - 0.4), all.size)
-        val phraseLength = index(span.second) - index(span.first - 0.4)
-        // Speech that runs straight on can blur the phrase, so it also counts if it is clear on its own.
-        val alone = fromPhrase.copyOf(minOf(phraseLength + SAMPLE_RATE / 12, fromPhrase.size))
-        if (!contains(transcribe(model, fromPhrase)) && !contains(transcribe(model, alone))) {
-            rejectedAt = span.first
-            if (ended) reset()
-            return null
-        }
-        reset()
-        return Hit(fromPhrase, phraseLength)
-    }
-
-    fun contains(text: String) = phraseIndex(text.split(" ")) >= 0
-
-    /** Where the phrase ends in [text], allowing for the usual ways the full recogniser spells it mid-sentence. */
-    private fun phraseIndex(text: List<String>): Int {
-        val start = text.take(6)
-        val last = words.last()
-        val clear = start.indexOfFirst { it == last || it in SPELLINGS[last].orEmpty() }
-        if (clear >= 0) return clear
-        // These words are too ordinary to count alone, only straight after something like "hey".
-        val pair = start.zipWithNext().indexOfFirst { (a, b) -> a in HEYS && b in AFTER_HEY[last].orEmpty() && "$a $b" != "a lot" }
-        return if (pair >= 0) pair + 1 else -1
-    }
-
-    /** Whether [text] begins with the phrase, rather than just containing it. */
-    fun opens(text: String) = text.split(" ").let { it.first() == words.first() && phraseIndex(it.take(words.size)) >= 0 }
-
-    fun removePhrase(text: String): String {
-        val list = text.split(" ").filter { it.isNotEmpty() }
-        val end = phraseIndex(list)
-        // If this pass spelled it some other way, drop as many words as the phrase has.
-        return list.drop(if (end >= 0) end + 1 else words.size).joinToString(" ")
-    }
-
-    private fun phraseSpan(heard: JSONArray): Pair<Double, Double>? {
-        val list = List(heard.length()) { heard.getJSONObject(it) }
-        for (i in 0..list.size - words.size) {
-            val part = list.subList(i, i + words.size)
-            val confidence = part.map { it.optDouble("conf", 0.0) }
-            // Variants of one word share its confidence between them, so each of them gets less.
-            val enough = if (variants.size > 1) SHARED_CONFIDENCE else MIN_CONFIDENCE
-            if (part.map { it.optString("word") } in variants && confidence.dropLast(1).all { it >= MIN_CONFIDENCE } && confidence.last() >= enough) {
-                return part.first().optDouble("start") to part.last().optDouble("end")
+        frames++
+        while (recent.sumOf { it.size } > SAMPLE_RATE * 4) recent.removeFirst()
+        val sound = FloatArray(chunk.size) { chunk[it] / 32_768f }
+        for (ear in ears) if (frames > ear.startsAt) {
+            val listening = ear.stream ?: spotter.createStream("").also { ear.stream = it }
+            listening.acceptWaveform(sound, SAMPLE_RATE)
+            while (spotter.isReady(listening)) {
+                spotter.decode(listening)
+                val result = spotter.getResult(listening)
+                if (result.keyword.isEmpty()) continue
+                val all = recent.flatMap { it.asIterable() }.toShortArray()
+                // Times count from when this ear began listening.
+                val offset = ear.startsAt * SpeechEngine.FRAME - (fed - all.size)
+                fun index(seconds: Float) = ((seconds * SAMPLE_RATE).toLong() + offset).coerceIn(0, all.size.toLong()).toInt()
+                val from = index((result.timestamps.firstOrNull() ?: 0f) - 0.5f)
+                val hit = Hit(all.copyOfRange(from, all.size), index(result.timestamps.lastOrNull() ?: 0f) - from, listOf("weak", "he_", "hate").none(result.keyword::startsWith))
+                clear()
+                return hit
             }
         }
         return null
     }
 
-    fun reset() {
-        rejectedAt = NEVER
-        seenFor = 0
-        if (!dirty) return
-        recognizer.reset()
+    private fun clear() {
+        for (ear in ears) {
+            ear.stream?.release()
+            ear.stream = null
+        }
         recent.clear()
-        dirty = false
+        fed = 0
+        frames = 0
     }
 
-    override fun close() = recognizer.close()
+    fun reset() {
+        clear()
+        maybe = null
+    }
+
+    override fun close() {
+        reset()
+        spotter.release()
+    }
 
     private companion object {
-        const val MIN_CONFIDENCE = 0.75
-        const val SHARED_CONFIDENCE = 0.2
-        const val SETTLE = 3 // tenths of a second
-        const val NEVER = -100.0
-        val VARIANTS = mapOf("claude" to setOf("clod", "clog", "clot", "cloud", "clawed"))
-        val SPELLINGS = mapOf(
-            "claude" to setOf("claud", "claude's", "claudes"),
-            "nova" to setOf("novas", "nova's", "novus", "novice", "nov"),
-            "computer" to setOf("computers", "computer's"),
-            "jarvis" to setOf("jervis"),
-            "buddy" to setOf("buddies", "buddy's"),
-        )
-        val HEYS = setOf("hey", "he", "hay", "take", "a")
-        val AFTER_HEY = mapOf(
-            "claude" to setOf(
-                "clawed", "clod", "clog", "clogged", "clot", "cloth", "clock", "cloud", "glock", "gloves", "called", "laud", "lot", "law", "love",
-            ),
-        )
-        val DECOYS = listOf(
-            "hey", "hey no", "hey noah", "hey now", "they know", "say no", "no", "know", "over", "hey there", "hey everybody",
-            "computer", "the computer", "okay", "okay but", "okay but he", "hey you", "hey service",
-            "claude", "the cloud", "clouds", "loud", "a lot", "hey look", "hey claudia", "hey close", "hey call", "he called", "they called", "the clock",
-        )
+        /** When to check what was said, in tenths of a second after the first model spoke up. */
+        val LOOKS = listOf(0, 2, 4, 6, 9, 12)
+        const val USUALLY_ENOUGH = 6
     }
-}
-
-internal fun transcribe(model: Model, audio: ShortArray): String = Recognizer(model, SAMPLE_RATE.toFloat()).use {
-    it.acceptWaveForm(audio, audio.size)
-    JSONObject(it.finalResult).optString("text")
 }

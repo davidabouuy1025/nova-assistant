@@ -1,0 +1,47 @@
+▁HE Y ▁C LA U DE :8.0 #0.001 @hey_claude
+▁HE Y ▁C LA W ED :8.0 #0.001 @hey_clawed
+▁HE Y ▁C LO D :8.0 #0.001 @hey_clod
+▁HE Y ▁C LO U D :8.0 #0.001 @hey_cloud
+▁HE Y ▁C LO T :8.0 #0.001 @hey_clot
+▁HE Y ▁LO R D :8.0 #0.001 @hey_lord
+▁HE Y ▁C LO CK :8.0 #0.001 @hey_clock
+▁HE Y ▁C LA U D :8.0 #0.001 @hey_claud
+▁HE Y ▁C LU B :8.0 #0.001 @hey_club
+▁HE Y ▁K LA W :8.0 #0.001 @hey_klaw
+▁HE Y ▁C LA W :8.0 #0.001 @hey_claw
+▁HE Y ▁LA U D :8.0 #0.001 @hey_laud
+▁HE Y ▁C LA W D :8.0 #0.001 @hey_clawd
+▁HE Y ▁C LU T :8.0 #0.001 @hey_clut
+▁HE Y ▁C LO TH :8.0 #0.001 @hey_cloth
+▁HE Y ▁C LA S S :8.0 #0.001 @hey_class
+▁HE Y ▁C LA UGH T :8.0 #0.001 @hey_claught
+▁HE ▁C LA U DE :8.0 #0.001 @he_claude
+▁HE ▁C LA U D :8.0 #0.001 @he_claud
+▁HE ▁C LO U D :8.0 #0.001 @he_cloud
+▁HE ▁C LO T :8.0 #0.001 @he_clot
+▁HE ▁C LO CK :8.0 #0.001 @he_clock
+▁HE ▁C LU B :8.0 #0.001 @he_club
+▁HE ▁C LO TH :8.0 #0.001 @he_cloth
+▁HE ▁C LA S S :8.0 #0.001 @he_class
+▁HE ▁C LA S K :8.0 #0.001 @he_clask
+▁HE ▁C LA UGH T :8.0 #0.001 @he_claught
+▁HA TE ▁C LO T :8.0 #0.001 @hate_clot
+▁HE ▁THOUGH T :8.0 #0.001 @weak_he_thought
+▁HE ▁CA UGH T :8.0 #0.001 @weak_he_caught
+▁HE ▁GOT :8.0 #0.001 @weak_he_got
+▁HE ▁C U T :8.0 #0.001 @weak_he_cut
+▁HE ▁COULD :8.0 #0.001 @weak_he_could
+▁THEY ▁THOUGH T :8.0 #0.001 @weak_they_thought
+▁HE Y ▁THOUGH T :8.0 #0.001 @weak_hey_thought
+▁HE Y ▁F O UGH T :8.0 #0.001 @weak_hey_fought
+▁HE Y ▁GOT :8.0 #0.001 @weak_hey_got
+▁HE Y ▁GO D :8.0 #0.001 @weak_hey_god
+▁HE Y ▁CA UGH T :8.0 #0.001 @weak_hey_caught
+▁HE Y ▁C U T :8.0 #0.001 @weak_hey_cut
+▁HE Y ▁C AR T :8.0 #0.001 @weak_hey_cart
+▁HE Y ▁C L AR :8.0 #0.001 @weak_hey_clar
+▁HE Y ▁P LO T :8.0 #0.001 @weak_hey_plot
+▁HE Y ▁P LA T :8.0 #0.001 @weak_hey_plat
+▁HE Y ▁P LU CK :8.0 #0.001 @weak_hey_pluck
+▁HE ▁P LO T :8.0 #0.001 @weak_he_plot
+▁HA TE ▁THOUGH T :8.0 #0.001 @weak_hate_thought

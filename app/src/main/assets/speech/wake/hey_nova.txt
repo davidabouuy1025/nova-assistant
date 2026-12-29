@@ -1,0 +1,7 @@
+▁HE Y ▁NO V A :8.0 #0.001 @hey_nova
+▁HE Y ▁NO V A H :8.0 #0.001 @hey_novah
+▁HE Y ▁NO ▁VA :8.0 #0.001 @hey_no_va
+▁HE Y ▁NO VER :8.0 #0.001 @hey_nover
+▁HA Y ▁NO V A :8.0 #0.001 @hay_nova
+▁HE Y ▁KNOW ▁VA :8.0 #0.001 @hey_know_va
+▁HE Y ▁NO F A :8.0 #0.001 @hey_nofa

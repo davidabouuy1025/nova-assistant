@@ -1,9 +1,8 @@
 # Readable crash reports matter more than hiding names in a personal app.
 -dontobfuscate
 
-# Vosk calls its native library through JNA, which finds these by reflection.
--keep class com.sun.jna.** { *; }
--keep class org.vosk.** { *; }
+# The speech engine's native code reads these by name.
+-keep class com.k2fsa.sherpa.onnx.** { *; }
 -dontwarn java.awt.**
 
 # Optional or desktop-only parts of the Claude SDK's libraries.

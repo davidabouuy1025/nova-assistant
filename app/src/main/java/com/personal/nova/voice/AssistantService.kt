@@ -84,12 +84,14 @@ class AssistantService : Service(), SpeechEngine.Events {
         AssistantState.problem.value = null
         scope.launch {
             try {
-                val model = withContext(Dispatchers.IO) { models ?: SpeechEngine.loadModel(this@AssistantService).also { models = it } }
+                val model = withContext(Dispatchers.IO) { models ?: SpeechModels(this@AssistantService).also { models = it } }
                 if (!assistant.speaker.prepare()) {
                     AssistantState.problem.value = "No offline English voice is installed, so I may be silent. Add one in your phone's text-to-speech settings."
                 }
                 engine = SpeechEngine(model, app.store.wakePhrase, this@AssistantService).also { it.start() }
                 AssistantState.phase.value = Phase.WAITING
+                // Looking these up can be slow, and it works without them.
+                scope.launch(Dispatchers.IO) { runCatching { model.expect(assistant.names()) }.onFailure { Log.w(TAG, "No hints", it) } }
                 Log.i(TAG, "Listening for \"${app.store.wakePhrase}\"")
                 if (listenWhenLoaded) listenNow()
                 listenWhenLoaded = false
@@ -236,7 +238,7 @@ class AssistantService : Service(), SpeechEngine.Events {
         private const val NOTIFICATION = 1
 
         /** Loading takes a few seconds, so the model is kept while the app is alive. */
-        @Volatile private var models: org.vosk.Model? = null
+        @Volatile private var models: SpeechModels? = null
         @Volatile private var instance: AssistantService? = null
 
         val running get() = instance != null

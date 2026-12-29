@@ -25,7 +25,8 @@ class Assistant(context: Context, store: Store) {
     /** What is said is only ever written to the log in test builds. */
     private val logs = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
     val claude = Claude(context, store)
-    val brain = Brain(AndroidPhone(context, store), claude)
+    private val phone = AndroidPhone(context, store)
+    val brain = Brain(phone, claude)
     val speaker = Speaker(context)
     private val turn = Mutex()
 
@@ -51,6 +52,10 @@ class Assistant(context: Context, store: Store) {
         if (logs) Log.d("NovaTalk", if (reply.expectsAnswer) "(expects an answer)" else "(final)")
         reply
     }
+
+    /** Names the speech model should expect. They are only ever used on the phone. */
+    fun names(): List<String> = phone.apps().take(150).map { "open ${it.label}" } +
+        runCatching { phone.contacts() }.getOrDefault(emptyList()).map { it.name }.distinct().take(200).flatMap { listOf("call $it", "text $it") }
 
     suspend fun announce(text: String) = turn.withLock {
         AssistantState.add(text, fromUser = false)

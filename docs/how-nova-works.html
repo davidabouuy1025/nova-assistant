@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How Nova works</title>
+<meta name="claude:search" content="A beginner's guide to the code of Nova, an Android voice assistant written in Kotlin. An interactive diagram follows a spoken sentence through the app file by file, then a short Kotlin reading guide explains real lines, and every file is described in plain English. Like an annotated code tour or a codebase walkthrough for someone new to programming.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#04140d);--ink:light-dark(#0b0b0b,#e8f4ee);--mute:light-dark(#3d4a44,#a9c2b5);--em:#00a86b;--emk:light-dark(#00754b,#4fd6a0);--pink:light-dark(#ffd6e0,#3a1c27);--line:light-dark(#0b0b0b,#2d4c3d);--soft:light-dark(#f2f7f4,#0a2219);--code:#0b1f16;--codeink:#e8f4ee}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,60px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-weight:800;line-height:1.05;margin:0}
+h1{font-size:clamp(34px,5.4vw,52px)}
+h2{font-size:clamp(28px,3.6vw,40px);margin-bottom:14px}
+h3{font-size:20px;line-height:1.2;margin-bottom:6px}
+p{margin:0 0 12px;max-width:70ch}
+a{color:var(--emk)}
+code,pre{font-family:"JetBrains Mono",ui-monospace,Consolas,monospace}
+code{font-size:.9em;background:var(--soft);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--code);color:var(--codeink);padding:16px 18px;border-radius:6px;font-size:14px;line-height:1.55;margin:0}
+pre code{background:none;padding:0;font-size:inherit;overflow-wrap:normal}
+.k{color:#7fe0b4}.s{color:#ffc2d1}.c{color:#8fa79a}
+header.band{background:var(--em);color:#04140d}
+header p{font-size:18px;max-width:62ch;margin-top:14px}
+.scroll{display:flex;gap:6px;overflow-x:auto;padding:10px 0 0}
+.scroll a{flex:none;color:#04140d;font-weight:600;text-decoration:none;border:2px solid #04140d;padding:6px 12px;border-radius:99px;font-size:15px}
+.scroll a:hover,.scroll a:focus-visible{background:#04140d;color:var(--em)}
+#tour{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:clamp(18px,3vw,36px);align-items:start}
+@media(max-width:860px){#tour{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figcaption{font-size:14px;color:var(--mute);margin-top:8px}
+svg.map{width:100%;height:auto;display:block;color:var(--ink)}
+.node rect{fill:var(--bg);stroke:currentColor;stroke-width:2;transition:fill .2s}
+.node text{fill:currentColor;font-family:"Schibsted Grotesk",sans-serif}
+.node .t{font-weight:800;font-size:17px}.node .f{font-size:13px;font-family:"JetBrains Mono",monospace}
+.node.on rect{fill:var(--em);stroke:var(--em)}.node.on text{fill:#04140d}
+.node.done rect{fill:var(--pink)}
+.edge{stroke:currentColor;stroke-width:2;fill:none;opacity:.35}
+.edge.on{stroke:var(--em);stroke-width:4;opacity:1}
+.lab{font-size:13px;fill:var(--mute);font-family:"Schibsted Grotesk",sans-serif}
+.picks{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+button{font:inherit;font-weight:600;min-height:44px;padding:8px 16px;border-radius:6px;border:2px solid var(--ink);background:var(--bg);color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+button:focus-visible,a:focus-visible{outline:3px solid var(--em);outline-offset:2px}
+button:disabled{opacity:.4;cursor:default}
+.panel{background:var(--pink);padding:20px;border-radius:6px}
+.panel .file{font-family:"JetBrains Mono",monospace;font-size:14px;font-weight:600;color:var(--emk);margin-bottom:6px;overflow-wrap:anywhere}
+.panel .count{font-size:14px;color:var(--mute);margin-bottom:4px}
+.panel p{margin-bottom:8px}
+.nav{display:flex;gap:8px;margin-top:14px}
+.said{font-size:clamp(20px,2.4vw,26px);font-weight:800;line-height:1.2;margin:0 0 14px}
+.primer{display:grid;gap:22px}
+.card{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:18px;align-items:start;padding-top:22px;border-top:2px solid var(--line)}
+@media(max-width:860px){.card{grid-template-columns:minmax(0,1fr)}}
+.card ol{margin:0;padding-left:22px}.card li{margin-bottom:6px}
+.from{font-size:13px;color:var(--mute);margin:6px 0 0;font-family:"JetBrains Mono",monospace}
+.pinkband{background:var(--pink)}
+.groups{display:grid;gap:30px}
+.group h3{font-size:24px;margin-bottom:4px}
+.group>p{color:var(--mute)}
+.files{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:12px;margin-top:10px}
+.fc{background:var(--bg);border:2px solid var(--line);border-radius:6px;padding:14px 16px}
+.fc .n{font-family:"JetBrains Mono",monospace;font-weight:600;font-size:14px;overflow-wrap:anywhere}
+.fc .l{font-size:13px;color:var(--mute)}
+.fc p{margin:6px 0 0;font-size:15.5px}
+.fc .see{font-size:14px;margin-top:6px;color:var(--mute)}
+.gl{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:14px 26px}
+.gl dt{font-weight:800}.gl dd{margin:2px 0 0}
+.steps{counter-reset:s;list-style:none;padding:0;margin:0;display:grid;gap:10px}
+.steps li{counter-increment:s;display:grid;grid-template-columns:44px minmax(0,1fr);gap:12px;align-items:start}
+.steps li::before{content:counter(s);display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--em);color:#04140d;font-weight:800}
+.copy{float:right;min-height:36px;padding:4px 12px;font-size:14px;margin-bottom:8px}
+footer{font-size:14px;color:var(--mute)}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+
+<header class="band">
+  <div class="wrap">
+    <h1>How Nova works, file by file</h1>
+    <p>Follow one sentence from your mouth to your phone's flashlight, learn just enough Kotlin to read the code, then see what every file in the project is for.</p>
+    <nav class="scroll" aria-label="Sections">
+      <a href="#journey">A sentence's journey</a><a href="#kotlin">Reading Kotlin</a><a href="#files">Every file</a><a href="#android">Android words</a><a href="#next">Where to start</a>
+    </nav>
+  </div>
+</header>
+
+<section class="band" id="journey">
+  <div class="wrap">
+    <h2>What happens when you speak</h2>
+    <p>Pick a sentence, then step through it. Green is the file doing the work right now; pink files have already had their turn.</p>
+    <div class="picks" role="group" aria-label="Example sentences">
+      <button id="p0" aria-pressed="true">"Turn on the flashlight"</button>
+      <button id="p1" aria-pressed="false">"It's too dark in here"</button>
+      <button id="p2" aria-pressed="false">"Call Mom"</button>
+    </div>
+    <div id="tour">
+      <figure>
+        <svg class="map" viewBox="0 0 1000 420" role="img" aria-label="Nova's parts: microphone, speech engine, background service and assistant in a row; the assistant hands words to the brain, which asks the command parser or Claude what they mean, then tells the phone-actions file what to do, which passes a sentence to the voice.">
+          <defs>
+            <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="context-stroke"/></marker>
+          </defs>
+          <g id="edges">
+            <line id="e1" class="edge" x1="232" y1="55" x2="266" y2="55" marker-end="url(#ar)"/>
+            <line id="e2" class="edge" x1="482" y1="55" x2="516" y2="55" marker-end="url(#ar)"/>
+            <line id="e3" class="edge" x1="732" y1="55" x2="766" y2="55" marker-end="url(#ar)"/>
+            <line id="e4" class="edge" x1="875" y1="92" x2="875" y2="166" marker-end="url(#ar)"/>
+            <line id="e5" class="edge" x1="768" y1="205" x2="484" y2="205" marker-end="url(#ar)"/>
+            <line id="e6" class="edge" x1="268" y1="205" x2="234" y2="205" marker-end="url(#ar)"/>
+            <line id="e7" class="edge" x1="812" y1="242" x2="700" y2="318" marker-start="url(#ar)" marker-end="url(#ar)"/>
+            <line id="e8" class="edge" x1="875" y1="242" x2="875" y2="318" marker-start="url(#ar)" marker-end="url(#ar)"/>
+          </g>
+          <text class="lab" x="875" y="133" dx="10">words</text>
+          <text class="lab" x="625" y="194" text-anchor="middle">a command</text>
+          <text class="lab" x="250" y="262" text-anchor="middle">a sentence</text>
+          <text class="lab" x="764" y="262" text-anchor="end">what does it mean?</text>
+          <text class="lab" x="885" y="284">if not known</text>
+          <text class="lab" x="875" y="410" text-anchor="middle">over the internet, to Anthropic</text>
+          <g id="nodes"></g>
+        </svg>
+        <figcaption>Speech enters at the top left and leaves as Nova's voice at the middle left. The brain in the middle right decides everything else.</figcaption>
+      </figure>
+      <div class="panel" aria-live="polite">
+        <p class="said" id="said"></p>
+        <div class="count" id="count"></div>
+        <div class="file" id="file"></div>
+        <h3 id="stitle"></h3>
+        <p id="stext"></p>
+        <div class="nav">
+          <button id="prev">Back</button>
+          <button id="next">Next step</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band pinkband" id="kotlin">
+  <div class="wrap">
+    <h2>Enough Kotlin to read the code</h2>
+    <p>Kotlin is the language Google recommends for Android apps. You don't need to write it to follow along: these seven patterns cover almost every line in Nova. Every example is copied from the project.</p>
+    <div class="primer">
+
+      <div class="card">
+        <div>
+          <h3>1. A file has an address, and a class is a blueprint</h3>
+          <pre><code><span class="k">package</span> com.personal.nova
+
+<span class="k">import</span> android.app.Application
+<span class="k">import</span> com.personal.nova.core.Store
+<span class="k">import</span> com.personal.nova.voice.Assistant
+
+<span class="k">class</span> NovaApp : Application() {
+    <span class="k">val</span> store <span class="k">by lazy</span> { Store(<span class="k">this</span>) }
+    <span class="k">val</span> assistant <span class="k">by lazy</span> { Assistant(<span class="k">this</span>, store) }
+
+    <span class="k">override fun</span> onCreate() {
+        <span class="k">super</span>.onCreate()
+        Reminders.createChannels(<span class="k">this</span>)
+    }
+}</code></pre>
+          <p class="from">NovaApp.kt, the whole file</p>
+        </div>
+        <ol>
+          <li><code>package</code> is the file's address. It matches the folders <code>com/personal/nova</code>.</li>
+          <li><code>import</code> brings in something written in another file, like <code>Store</code> from the <code>core</code> folder.</li>
+          <li><code>class NovaApp : Application()</code> describes a new kind of thing. The colon means "is a kind of": NovaApp is an Android <code>Application</code>, so it gets everything an Application can do.</li>
+          <li><code>val</code> names a value that never changes. <code>var</code> (seen elsewhere) can change.</li>
+          <li><code>by lazy { … }</code> means "build this the first time someone asks for it". The curly braces hold the code that builds it.</li>
+          <li><code>override fun onCreate()</code> replaces a function Android calls at start-up. <code>super.onCreate()</code> runs Android's own version first.</li>
+        </ol>
+      </div>
+
+      <div class="card">
+        <div>
+          <h3>2. Records and fixed lists of choices</h3>
+          <pre><code><span class="k">data class</span> Contact(<span class="k">val</span> name: String, <span class="k">val</span> number: String, <span class="k">val</span> isMobile: Boolean = <span class="k">false</span>)
+
+<span class="k">enum class</span> Ringer { NORMAL, VIBRATE, SILENT }
+
+<span class="k">data class</span> Flashlight(<span class="k">val</span> on: Boolean) : Command { <span class="k">override val</span> power <span class="k">get</span>() = Power.DEVICE }</code></pre>
+          <p class="from">core/Phone.kt and nlu/Command.kt</p>
+        </div>
+        <ol>
+          <li>A <code>data class</code> is a record: a few named pieces of information kept together. A contact has a name, a number and whether it's a mobile.</li>
+          <li>After each name comes its type: <code>String</code> is text, <code>Boolean</code> is true or false, <code>Int</code> is a whole number.</li>
+          <li><code>= false</code> is a default, used when nobody says otherwise.</li>
+          <li>An <code>enum class</code> is a fixed menu. The ringer can only be normal, vibrate or silent.</li>
+          <li><code>Flashlight(on = true)</code> is how Nova writes down "turn on the flashlight". It's a <code>Command</code> in the <code>DEVICE</code> group, the group you can switch off in Options.</li>
+        </ol>
+      </div>
+
+      <div class="card">
+        <div>
+          <h3>3. Promises: interfaces</h3>
+          <pre><code><span class="c">/** Everything the brain needs from the phone. Tests replace it with a fake. */</span>
+<span class="k">interface</span> Phone {
+    <span class="k">fun</span> contacts(): List&lt;Contact&gt;
+    <span class="k">fun</span> apps(): List&lt;InstalledApp&gt;
+
+    <span class="c">/** Why this command can't run right now, as a sentence to speak. Null when it can. */</span>
+    <span class="k">fun</span> blocker(command: Command): String?
+
+    <span class="c">/** Does it, and returns the sentence to speak. */</span>
+    <span class="k">fun</span> perform(command: Command): String
+}</code></pre>
+          <p class="from">core/Phone.kt (shortened)</p>
+        </div>
+        <ol>
+          <li><code>/** … */</code> is a comment for humans. The computer ignores it. Nova has one above almost every class.</li>
+          <li>An <code>interface</code> is a list of promises with no work done. Here it says "a phone can list contacts and do a command".</li>
+          <li><code>AndroidPhone.kt</code> keeps those promises for real. The tests use a pretend phone that only writes down what it was asked, so the brain can be tested on a computer in seconds.</li>
+          <li><code>List&lt;Contact&gt;</code> is a list of contacts.</li>
+          <li>The <code>?</code> in <code>String?</code> means "a sentence, or nothing at all". Nothing is called <code>null</code>. Kotlin makes you deal with nothing before you can use the value, which prevents a classic kind of crash.</li>
+        </ol>
+      </div>
+
+      <div class="card">
+        <div>
+          <h3>4. Functions, and "otherwise"</h3>
+          <pre><code><span class="k">private fun</span> flashlight(on: Boolean): String {
+    <span class="k">val</span> cameras = context.getSystemService(CameraManager::<span class="k">class</span>.java)
+    <span class="k">val</span> id = cameras.cameraIdList.firstOrNull { cameras.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == <span class="k">true</span> }
+        ?: <span class="k">return</span> <span class="s">"This phone has no flashlight."</span>
+    cameras.setTorchMode(id, on)
+    <span class="k">return</span> <span class="s">"Flashlight ${onOff(on)}."</span>
+}</code></pre>
+          <p class="from">phone/AndroidPhone.kt</p>
+        </div>
+        <ol>
+          <li><code>fun flashlight(on: Boolean): String</code> is a function called flashlight. It takes true or false and gives back a sentence.</li>
+          <li><code>private</code> means only this file can use it.</li>
+          <li><code>firstOrNull { … }</code> goes through the cameras and picks the first one with a flash, or nothing. The code in braces is a small function of its own (a lambda); <code>it</code> is the camera being checked.</li>
+          <li><code>?:</code> reads as "otherwise". If no camera has a flash, stop here and say so.</li>
+          <li><code>"Flashlight ${onOff(on)}."</code> builds a sentence: the code inside <code>${ }</code> is filled in, giving "Flashlight on." or "Flashlight off.".</li>
+        </ol>
+      </div>
+
+      <div class="card">
+        <div>
+          <h3>5. Choosing what to do</h3>
+          <pre><code><span class="k">is</span> Command.Flashlight -&gt; flashlight(command.on)
+<span class="k">is</span> Command.VolumeSet -&gt; setVolume(Math.round(audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC) * command.percent / <span class="s">100f</span>))</code></pre>
+          <p class="from">phone/AndroidPhone.kt, two lines of a long list</p>
+          <pre style="margin-top:12px"><code><span class="k">val</span> power = command.power ?: <span class="k">return null</span>
+<span class="k">if</span> (!store.isOn(power)) <span class="k">return</span> <span class="s">"\"${power.title}\" is switched off in my settings."</span>
+<span class="k">if</span> (command.lock == LockRule.UNLOCKED &amp;&amp; keyguard.isKeyguardLocked) <span class="k">return</span> <span class="s">"Unlock your phone first, then ask me again."</span></code></pre>
+          <p class="from">phone/AndroidPhone.kt, the start of blocker()</p>
+        </div>
+        <ol>
+          <li><code>when (command) { … }</code> wraps lines like the first two. It checks which kind of command arrived and runs the matching line, like a switchboard.</li>
+          <li><code>is Command.Flashlight</code> means "if it's a flashlight command". The arrow <code>-&gt;</code> points to what to do.</li>
+          <li><code>if (…)</code> works as in most languages. <code>!</code> means "not" and <code>&amp;&amp;</code> means "and".</li>
+          <li>The second example is the safety gate. Before anything runs, it checks that the command group is switched on and the phone is unlocked if needed. Returning a sentence means "say this instead of doing it".</li>
+        </ol>
+      </div>
+
+      <div class="card">
+        <div>
+          <h3>6. Functions kept in a list</h3>
+          <pre><code><span class="k">private val</span> rules: List&lt;(String) -&gt; Command?&gt; = listOf(
+    ::self, ::reminders, ::calendar, ::notes, ::otherMessages, ::messages, ::calls, ::clockTools, ::permissions, ::deviceControls,
+    ::notifications, ::toggles, ::screen, ::searchAndPlay, ::webAndMaps, ::facts, ::calculate, ::openThings,
+)
+
+<span class="k">private fun</span> parseOne(text: String): Command {
+    <span class="k">if</span> (text.isBlank()) <span class="k">return</span> Command.Unknown(text)
+    <span class="k">for</span> (rule <span class="k">in</span> rules) rule(text)?.let { <span class="k">return</span> it }
+    <span class="k">return</span> Command.Unknown(text)
+}</code></pre>
+          <p class="from">nlu/CommandParser.kt</p>
+        </div>
+        <ol>
+          <li>This is how Nova understands sentences. <code>rules</code> is a list of functions, each an expert in one topic: reminders, calls, settings and so on.</li>
+          <li><code>(String) -&gt; Command?</code> describes each one: it takes words and gives back a command, or nothing if it isn't its topic.</li>
+          <li><code>::calls</code> means "the function called calls", without running it yet.</li>
+          <li>The <code>for</code> loop asks each expert in turn. <code>?.let { return it }</code> means "if this one gave an answer, use it and stop".</li>
+          <li>If nobody recognises the sentence, it becomes <code>Unknown</code>. The brain then tries Claude.</li>
+        </ol>
+      </div>
+
+      <div class="card">
+        <div>
+          <h3>7. Waiting without freezing</h3>
+          <pre><code><span class="k">suspend fun</span> respond(heard: String): Brain.Reply = turn.withLock {
+    AssistantState.add(heard, fromUser = <span class="k">true</span>)
+    AssistantState.phase.value = Phase.THINKING
+    …
+    <span class="k">val</span> reply = withContext(Dispatchers.IO) { brain.handle(heard) }
+    …
+    speaker.say(reply.speech)
+    reply
+}</code></pre>
+          <p class="from">voice/Assistant.kt (shortened)</p>
+        </div>
+        <ol>
+          <li>Some jobs take time: asking Claude, or speaking a sentence. A <code>suspend fun</code> can pause while it waits without freezing the app. These pausable jobs are called coroutines.</li>
+          <li><code>withContext(Dispatchers.IO) { … }</code> moves slow work off the main thread, the one that draws the screen, so buttons keep responding.</li>
+          <li><code>turn.withLock { … }</code> is a queue of one: if you speak and type at the same moment, the second waits for the first.</li>
+          <li>The last line, <code>reply</code>, is the function's result. Kotlin returns the last expression inside braces like these.</li>
+        </ol>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="files">
+  <div class="wrap">
+    <h2>Every file, and what it's for</h2>
+    <p>There are about 60 files you'll see in the project, not counting the speech model and test recordings. Only the 30 Kotlin files under <code>app/src/main/java/com/personal/nova</code> are the app itself. The rest tell Android and the build tool how to put it together. Line counts show roughly how much there is to read.</p>
+    <div class="groups" id="groups"></div>
+  </div>
+</section>
+
+<section class="band pinkband" id="android">
+  <div class="wrap">
+    <h2>Android words you'll meet</h2>
+    <dl class="gl" id="gloss"></dl>
+  </div>
+</section>
+
+<section class="band" id="next">
+  <div class="wrap">
+    <h2>Where to start reading</h2>
+    <p>Open the files in this order. Each step leans on the one before it.</p>
+    <ol class="steps">
+      <li><div><b>NovaApp.kt</b>: 16 lines, and everything begins here.</div></li>
+      <li><div><b>core/Phone.kt</b> and <b>core/Answers.kt</b>: the two promises the brain relies on.</div></li>
+      <li><div><b>nlu/Command.kt</b>: skim the list. It's the menu of everything Nova can do.</div></li>
+      <li><div><b>nlu/CommandParser.kt</b>: find <code>deviceControls</code> and the flashlight line, then compare with the examples in <b>test/CommandParserTest.kt</b>.</div></li>
+      <li><div><b>core/Brain.kt</b>: read <code>handle()</code>, then <code>call()</code> to see how a follow-up question and a confirmation work.</div></li>
+      <li><div><b>phone/AndroidPhone.kt</b>: read <code>blocker()</code>, then pick any line in the big <code>when</code> list inside <code>act()</code>.</div></li>
+      <li><div><b>voice/Assistant.kt</b>, then <b>voice/AssistantService.kt</b> from <code>onHeard</code>: how speech reaches the brain.</div></li>
+      <li><div><b>net/Claude.kt</b> and <b>net/Conversation.kt</b>: the part that talks to Claude.</div></li>
+    </ol>
+    <h3 style="margin-top:30px">Try one small change</h3>
+    <p>To let Nova search one more site by name, add one line to the <code>SearchPlace</code> list in <b>nlu/Command.kt</b>, following the lines already there. For example, a line for Etsy would let you say "search Etsy for mugs". Then run the tests from the <code>nova-assistant</code> folder in PowerShell:</p>
+    <button class="copy" id="cp">Copy</button>
+    <pre><code id="cmd">.\gradlew.bat testDebugUnitTest</code></pre>
+    <p style="margin-top:12px">If a test fails, its message names the sentence and what Nova understood instead. That's the fastest way to learn what each rule does.</p>
+  </div>
+</section>
+
+<footer class="band">
+  <div class="wrap">Written for Nova 2.0, 22 December 2026. File sizes are line counts from that version.</div>
+</footer>
+
+<script>
+{
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+const nodes = [
+  ['mic', 20, 20, 'Microphone', 'AudioInput.kt'],
+  ['eng', 270, 20, 'Speech engine', 'SpeechEngine.kt'],
+  ['svc', 520, 20, 'Background service', 'AssistantService.kt'],
+  ['asst', 770, 20, 'Assistant', 'Assistant.kt'],
+  ['brain', 770, 170, 'Brain', 'Brain.kt'],
+  ['phone', 270, 170, 'Phone actions', 'AndroidPhone.kt'],
+  ['voice', 20, 170, 'Voice and screen', 'Speaker.kt'],
+  ['parser', 520, 320, 'Command parser', 'CommandParser.kt'],
+  ['claude', 770, 320, 'Claude', 'Claude.kt'],
+];
+document.getElementById('nodes').innerHTML = nodes.map(([id, x, y, t, f]) =>
+  `<g class="node" id="n-${id}"><rect x="${x}" y="${y}" width="210" height="72" rx="6"/>` +
+  `<text class="t" x="${x + 105}" y="${y + 32}" text-anchor="middle">${esc(t)}</text>` +
+  `<text class="f" x="${x + 105}" y="${y + 54}" text-anchor="middle">${esc(f)}</text></g>`).join('');
+
+const journeys = [
+  { said: '"Hey Claude, turn on the flashlight"', steps: [
+    { n: ['mic'], e: [], file: 'voice/AudioInput.kt', t: 'The microphone fills up with sound', x: 'Microphone reads your voice as 16,000 numbers a second. Nothing is recorded or saved; the numbers go straight to the speech engine.' },
+    { n: ['eng'], e: ['e1'], file: 'voice/SpeechEngine.kt', t: 'The wake phrase is spotted', x: 'A tiny listener (WakeWord) only checks for "hey claude", and SoundGate skips silence to save battery. Once it hears the phrase, the full speech model writes down the rest: "turn on the flashlight". All of this happens on the phone.' },
+    { n: ['svc'], e: ['e2'], file: 'voice/AssistantService.kt', t: 'The background service gets the words', x: 'This service is what keeps Nova alive with the app closed. Its onWake() makes the phone buzz briefly, and onHeard() passes the words to the assistant.' },
+    { n: ['asst'], e: ['e3'], file: 'voice/Assistant.kt', t: 'The assistant starts a turn', x: 'respond() writes your words into the chat on screen (through core/AssistantState.kt), marks Nova as "thinking", and hands the words to the brain on a background thread.' },
+    { n: ['brain', 'parser'], e: ['e4', 'e7'], file: 'core/Brain.kt + nlu/CommandParser.kt', t: 'The words become a command', x: 'Brain.handle() asks the parser what the words mean. The parser tidies the text, then tries its rules one by one. The device-controls rule matches and returns Flashlight(on = true), a record defined in nlu/Command.kt.' },
+    { n: ['brain', 'phone'], e: ['e5'], file: 'phone/AndroidPhone.kt', t: 'Safety check, then do it', x: 'The brain first asks blocker(): is the "Phone controls" group switched on, and is anything stopping it? Nothing is, so perform() runs flashlight(true), which finds the camera with a flash and switches it on. It hands back "Flashlight on."' },
+    { n: ['voice'], e: ['e6'], file: 'voice/Speaker.kt + ui/Screens.kt', t: 'Nova answers', x: 'Speaker says "Flashlight on." with the phone\'s own offline voice, and the reply appears as a bubble on the Talk screen. The service then goes back to waiting for "hey claude".' },
+  ]},
+  { said: '"Hey Claude, it\'s too dark in here"', steps: [
+    { n: ['mic', 'eng', 'svc', 'asst'], e: ['e1', 'e2', 'e3'], file: 'voice/ (four files)', t: 'Heard, exactly as before', x: 'The microphone, speech engine, service and assistant do the same as for any sentence. The words "its too dark in here" reach the brain.' },
+    { n: ['brain', 'parser'], e: ['e4', 'e7'], file: 'nlu/CommandParser.kt', t: 'No rule matches', x: 'None of the parser\'s rules fits this sentence, so it comes back as Unknown. The brain\'s unknown() first checks whether it\'s an app name. It isn\'t, and it has more than one word, so Nova will ask Claude.' },
+    { n: ['brain', 'claude'], e: ['e8'], file: 'net/Claude.kt', t: 'Can Claude be asked?', x: 'Claude.kt checks three things: the Ask Claude switch is on, a key is saved (net/KeyVault.kt decrypts it), and the phone has internet. If any fails, Nova says why instead. Nova says "One moment" if the answer takes longer than a second and a half.' },
+    { n: ['claude'], e: ['e8'], file: 'net/Conversation.kt', t: 'The words go to Anthropic', x: 'Only the words, the date and time zone, and the last few minutes of chat are sent, never sound. Claude replies by calling the control_phone tool with "Turn on the flashlight". Conversation.kt makes sure no web page text was involved; if it was, it refuses.' },
+    { n: ['brain', 'parser'], e: ['e7'], file: 'core/Brain.kt', t: 'Claude\'s suggestion is checked', x: 'The brain runs "Turn on the flashlight" through the same parser, so Claude can only ask for things Nova already knows how to do. It then asks you: "Should I turn on the flashlight?"' },
+    { n: ['voice'], e: ['e6'], file: 'voice/Speaker.kt', t: 'Nova asks, and listens for yes', x: 'The question is spoken, and the service listens in yes-or-no mode. If you say yes, the same flashlight steps as the first example run. If you say no, Nova says "Okay, I won\'t."' },
+  ]},
+  { said: '"Hey Claude, call Mom"', steps: [
+    { n: ['mic', 'eng', 'svc', 'asst'], e: ['e1', 'e2', 'e3'], file: 'voice/ (four files)', t: 'Heard', x: 'Same path as always. The words "call mom" reach the brain.' },
+    { n: ['brain', 'parser'], e: ['e4', 'e7'], file: 'nlu/CommandParser.kt', t: 'It\'s a call', x: 'The calls rule matches and returns Call(target = "mom"). It doesn\'t know Mom\'s number yet; it only knows the name you said.' },
+    { n: ['brain', 'phone'], e: ['e5'], file: 'core/Brain.kt + nlu/Fuzzy.kt', t: 'Who is Mom?', x: 'The brain asks the phone for your contacts, and Fuzzy.kt finds the closest name by spelling and sound, so a slightly misheard name still finds the right contact. With two close matches, Nova would ask which one you meant.' },
+    { n: ['voice'], e: ['e6'], file: 'core/Brain.kt', t: 'Nova checks with you', x: 'Calls always ask first unless you turned that off in Options: "Call Mom?" The brain remembers what it was about to do while it waits for your answer.' },
+    { n: ['brain', 'phone'], e: ['e5'], file: 'phone/AndroidPhone.kt', t: 'The call is placed', x: 'You say yes. blocker() checks the Calls group is on, the phone is unlocked or allowed, and Nova has permission to make calls. Then Android\'s calling feature dials the number.' },
+  ]},
+];
+
+let j = 0, s = 0;
+const $ = id => document.getElementById(id);
+function show() {
+  const J = journeys[j], S = J.steps[s];
+  const done = new Set(J.steps.slice(0, s).flatMap(x => x.n));
+  for (const [id] of nodes) {
+    const g = $('n-' + id);
+    g.classList.toggle('on', S.n.includes(id));
+    g.classList.toggle('done', !S.n.includes(id) && done.has(id));
+  }
+  for (let i = 1; i <= 8; i++) $('e' + i).classList.toggle('on', S.e.includes('e' + i));
+  $('said').textContent = J.said;
+  $('count').textContent = `Step ${s + 1} of ${J.steps.length}`;
+  $('file').textContent = S.file;
+  $('stitle').textContent = S.t;
+  $('stext').textContent = S.x;
+  $('prev').disabled = s === 0;
+  $('next').textContent = s === J.steps.length - 1 ? 'Start again' : 'Next step';
+}
+[0, 1, 2].forEach(i => $('p' + i).addEventListener('click', () => {
+  j = i; s = 0;
+  [0, 1, 2].forEach(k => $('p' + k).setAttribute('aria-pressed', String(k === i)));
+  show();
+}));
+$('next').addEventListener('click', () => { s = s === journeys[j].steps.length - 1 ? 0 : s + 1; show(); });
+$('prev').addEventListener('click', () => { if (s > 0) { s--; show(); } });
+show();
+
+const groups = [
+  { t: 'The app\'s start', d: 'Folder app/src/main/java/com/personal/nova', f: [
+    ['NovaApp.kt', 16, 'Android runs this first whenever Nova starts. It creates the one Store (saved settings) and the one Assistant that every other part shares.'],
+  ]},
+  { t: 'voice: hearing and speaking', d: 'Everything between the microphone and the brain, and back out of the speaker.', f: [
+    ['voice/AudioInput.kt', 41, 'Describes "something that supplies sound" and the Microphone that does it, 16,000 samples a second. Tests swap in a recording instead.'],
+    ['voice/SpeechEngine.kt', 403, 'Nova\'s ears, running on their own thread. SoundGate skips silence, WakeWord listens only for the wake phrase, then the full speech model writes down what you say. Has modes for commands, yes-or-no answers and dictating a message.', 'Start at: the Events list near the top'],
+    ['voice/SpeechModels.kt', 123, 'Opens the three listening models: one spots the wake phrase, one tells speech from silence, and one writes down the words. It also gives the last one hints, such as your app and contact names.'],
+    ['voice/WakePhrase.kt', 123, 'The second check on "Hey Claude". It knows the ways an accent can change the phrase, such as "hey clot" or "he got", and turns away lookalikes such as "Hey Claudia".'],
+    ['voice/AssistantService.kt', 278, 'Keeps Nova running in the background with its permanent notification. Loads the speech model, reacts to the engine (buzz on wake, pass words on, listen again after a question), and pauses during phone calls.', 'Start at: onHeard'],
+    ['voice/Assistant.kt', 64, 'One conversation, shared by the voice and the app\'s typing box. Shows your words on screen, runs the brain off the main thread, says "One moment" if Claude is slow, and speaks the reply.'],
+    ['voice/Speaker.kt', 75, 'Nova\'s voice, using the phone\'s built-in text-to-speech. Picks an English voice that works offline and waits until it has finished talking, so Nova doesn\'t hear itself.'],
+    ['voice/AssistantEntry.kt', 51, 'Small classes Android requires before Nova can be the default assistant, which is what lets it start after a restart and use the microphone in the background. Also restarts listening when the phone boots.'],
+  ]},
+  { t: 'nlu: understanding words', d: 'NLU stands for natural language understanding. This folder has no Android code, so all of it is tested on the computer.', f: [
+    ['nlu/Command.kt', 275, 'The menu of everything Nova can do. Each ability is a record such as Call, Flashlight or OpenSite, with its group (Power, the switches in Options) and lock-screen rule (LockRule). Also the fixed lists: settings switches, settings pages and searchable sites.', 'Start at: sealed interface Command'],
+    ['nlu/CommandParser.kt', 549, 'Turns a sentence into commands. clean() fixes how the speech model spells things, then each rule tries to recognise the sentence. Splits "do this and do that" into two commands.', 'Start at: parseAll, then deviceControls'],
+    ['nlu/Numbers.kt', 83, 'Turns spoken numbers into digits: the speech model writes "twenty five", never "25".'],
+    ['nlu/Times.kt', 83, 'Understands clock times and lengths of time: "half past six", "7 AM", "in ten minutes".'],
+    ['nlu/Fuzzy.kt', 76, 'Finds the closest real name to what was heard, comparing spelling and sound, so "shawn" finds your contact Shaun and "you tube" finds YouTube.'],
+    ['nlu/Examples.kt', 30, 'The example sentences shown in the app. The same list is sent to Claude as the forms it may use, and a test checks Nova understands every one.'],
+  ]},
+  { t: 'core: the conversation', d: 'The decision-making, kept separate from Android so it can be tested.', f: [
+    ['core/Brain.kt', 355, 'The decision-maker. Takes the words, gets commands from the parser, asks follow-up questions ("Who should I call?"), confirms risky things, finds contacts and apps, and asks Claude when nothing matches. Commands that come from Claude are always confirmed.', 'Start at: handle'],
+    ['core/Phone.kt', 24, 'The list of promises the brain needs from a phone: contacts, apps, a safety check and a way to do a command. Lets the tests use a pretend phone.'],
+    ['core/Answers.kt', 15, 'The promise "somewhere to send questions". Claude in the app, a pretend Claude in the tests.'],
+    ['core/Store.kt', 65, 'Everything Nova remembers between uses: listening on or off, wake phrase, which groups are switched on, Claude settings, notes and reminders. Kept in the app\'s private storage.'],
+    ['core/AssistantState.kt', 21, 'What Nova is doing right now (listening, thinking or speaking) and the chat so far. The screens watch it and update by themselves.'],
+  ]},
+  { t: 'net: talking to Claude', d: 'The only code that uses the internet.', f: [
+    ['net/Claude.kt', 147, 'Checks the switch, key and internet connection, builds the request (model, low effort, the phone tool and web search, the safety fallback), and turns errors into sentences such as "Claude didn\'t accept your key". Holds the instructions Claude gets and strips formatting before Nova speaks the answer.', 'Start at: SYSTEM, the instructions to Claude'],
+    ['net/Conversation.kt', 88, 'Remembers the chat with Claude for five quiet minutes, continues searches that pause half way, and enforces the rule that text from the web can never make the phone do something.'],
+    ['net/KeyVault.kt', 45, 'Keeps your Claude key encrypted. The key that unlocks it is held by Android itself and can\'t be copied off the phone.'],
+  ]},
+  { t: 'phone: doing things', d: 'Where Nova touches real Android features.', f: [
+    ['phone/AndroidPhone.kt', 623, 'Nova\'s hands, and the biggest file. Keeps the promises in Phone.kt with real Android features: calls, texts, WhatsApp, email, alarms, timers, calendar, flashlight, volume, web links, uninstalling. blocker() is the safety gate before every action.', 'Start at: blocker, then act'],
+    ['phone/ScreenControl.kt', 266, 'An accessibility service: lets Nova press back and home, scroll, find a button by its words and tap it, type text, read the screen aloud and flip switches in settings. Only active when you turn on Screen control.'],
+    ['phone/NotificationReader.kt', 31, 'Lets Nova read your notifications aloud and clear them, only when you ask. Nothing is stored.'],
+    ['phone/Reminders.kt', 75, 'Timers and reminders. They go off on time even if Nova isn\'t listening, and survive a restart.'],
+    ['phone/Access.kt', 94, 'Every approval Android makes you give (microphone, contacts, calls and so on), why Nova needs it, and which commands need which. The Access screen is built from this list.'],
+  ]},
+  { t: 'ui: the app screens', d: 'Built with Jetpack Compose, Android\'s way of describing screens in Kotlin.', f: [
+    ['ui/MainActivity.kt', 108, 'The app window you open. Holds the three tabs at the bottom and asks Android for permissions when you tap a switch.'],
+    ['ui/Screens.kt', 377, 'What each tab shows. Talk: the chat bubbles, listening switch and typing box. Access: permissions and command groups. Options: your Claude key, model, web search, wake phrase and examples.'],
+  ]},
+  { t: 'Tests', d: 'Programs that check the app automatically. They don\'t go into the app you install.', f: [
+    ['app/src/test/.../CommandParserTest.kt', 284, 'About 180 sentences, each with the command Nova should understand. Also checks that real questions are not mistaken for commands.'],
+    ['app/src/test/.../BrainTest.kt', 244, 'Whole conversations with a pretend phone and pretend Claude: follow-up questions, confirmations, and that Claude\'s suggestions always wait for a yes.'],
+    ['app/src/test/.../ConversationTest.kt', 91, 'Feeds in real Claude reply formats to prove web content can\'t make the phone act.'],
+    ['app/src/androidTest/.../SpeechEngineTest.kt', 168, 'Runs on a phone or emulator: plays computer-voiced recordings (assets/speech) through the real speech engine and counts what it gets right.'],
+    ['app/src/debug/.../TestAudioReceiver.kt', 43, 'Only in test builds. Lets the computer feed Nova a recording or typed words, or point it at a pretend Claude.'],
+  ]},
+  { t: 'Telling Android about the app', d: 'Not Kotlin: settings files Android reads.', f: [
+    ['app/src/main/AndroidManifest.xml', 107, 'The app\'s ID card. Lists every permission Nova asks for, and every part Android may start on its own: the app window, the background service, the assistant services, screen control, the notification reader, reminders and the boot receiver.'],
+    ['app/src/debug/AndroidManifest.xml', 10, 'Extra entries for test builds only.'],
+    ['res/values/*.xml', 12, 'Text and colours Android needs outside the code, such as the description shown on the accessibility settings page.'],
+    ['res/xml/*.xml', 14, 'Settings for screen control and for being the default assistant.'],
+    ['res/drawable, res/mipmap', 20, 'The app icon and tab icons, drawn as shapes rather than pictures.'],
+    ['app/src/main/assets/speech/', 0, 'The speech models, about 55 MB of data that turns sound into words. Not code; you never edit it.'],
+  ]},
+  { t: 'Building the app', d: 'These tell Gradle, the build tool, how to turn the code into an APK.', f: [
+    ['app/build.gradle.kts', 88, 'The recipe: app name and version (2.3), oldest supported Android (version 10), which libraries to include (Compose, sherpa-onnx, Anthropic\'s SDK), and that the release app is shrunk to save space.'],
+    ['gradle/libs.versions.toml', 28, 'One list of every library and its exact version.'],
+    ['app/proguard-rules.pro', 27, 'Instructions for the shrinker about what it must not remove. A missing rule here caused the crash fixed during testing.'],
+    ['settings.gradle.kts, build.gradle.kts', 21, 'Name the project and where libraries are downloaded from.'],
+    ['gradle.properties', 6, 'Build settings, such as how much memory the build may use.'],
+    ['gradlew, gradlew.bat, gradle/wrapper/', 0, 'The Gradle wrapper: downloads the right version of the build tool and runs it. You type gradlew.bat to build or test.'],
+    ['README.md, .gitignore', 119, 'The project\'s instructions, and the list of files git should ignore.'],
+  ]},
+];
+$('groups').innerHTML = groups.map(g => `<div class="group"><h3>${esc(g.t)}</h3><p>${esc(g.d)}</p><div class="files">` +
+  g.f.map(([n, l, d, see]) => `<div class="fc"><div class="n">${esc(n)}</div>${l ? `<div class="l">${l} lines</div>` : ''}<p>${esc(d)}</p>${see ? `<div class="see">${esc(see)}</div>` : ''}</div>`).join('') +
+  `</div></div>`).join('');
+
+const gloss = [
+  ['Activity', 'A screen the user sees. Nova has one, MainActivity.'],
+  ['Service', 'Code that keeps running without a screen. A foreground service, like Nova\'s, must show a notification so you know it\'s running.'],
+  ['Broadcast receiver', 'Code Android wakes up when something happens: the phone finished starting, a reminder is due.'],
+  ['Accessibility service', 'A special service, made for people who can\'t use the screen easily, that may read the screen and tap. Nova uses one for Screen control.'],
+  ['Permission', 'Something you must approve, such as the microphone or calls. Listed in the manifest and asked for at run time.'],
+  ['Manifest', 'AndroidManifest.xml, the file that tells Android what the app contains and needs.'],
+  ['Intent', 'A message asking Android to do something, like "open this web link" or "set an alarm". Most of AndroidPhone.kt sends intents.'],
+  ['Context', 'Your code\'s handle on Android. Almost every Android feature is reached through it.'],
+  ['Main thread', 'The thread that draws the screen. Slow work must happen elsewhere or the app freezes.'],
+  ['Compose', 'Jetpack Compose: screens are written as Kotlin functions and redraw themselves when their data changes.'],
+  ['Gradle', 'The build tool that compiles the code and packs it into an APK.'],
+  ['APK', 'The file you install, such as Nova-2.3.apk.'],
+  ['Emulator', 'A pretend phone that runs on the computer, used for testing.'],
+  ['SDK', 'A ready-made library from a company. Nova uses Anthropic\'s to talk to Claude.'],
+];
+$('gloss').innerHTML = gloss.map(([t, d]) => `<div><dt>${esc(t)}</dt><dd>${esc(d)}</dd></div>`).join('');
+
+$('cp').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText($('cmd').textContent); $('cp').textContent = 'Copied'; }
+  catch { $('cp').textContent = 'Select and copy'; }
+});
+}
+</script>
+</body>
+</html>

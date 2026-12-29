@@ -1,0 +1,5 @@
+▁HE Y ▁COMP U TER :8.0 #0.001 @hey_computer
+▁HE Y ▁COMP U TA :8.0 #0.001 @hey_computa
+▁HA Y ▁COMP U TER :8.0 #0.001 @hay_computer
+▁HE Y ▁COMP U TE :8.0 #0.001 @hey_compute
+▁HE Y ▁COM ▁P E W TER :8.0 #0.001 @hey_com_pewter

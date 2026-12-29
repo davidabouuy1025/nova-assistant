@@ -1,0 +1,7 @@
+▁HE Y ▁JA R VI S :8.0 #0.001 @hey_jarvis
+▁HE Y ▁JE R VI S :8.0 #0.001 @hey_jervis
+▁HE Y ▁JA VI S :8.0 #0.001 @hey_javis
+▁HE Y ▁JA R ▁VI S :8.0 #0.001 @hey_jar_vis
+▁HE Y ▁CHA R VI S :8.0 #0.001 @hey_charvis
+▁HA Y ▁JA R VI S :8.0 #0.001 @hay_jarvis
+▁HE Y ▁JA R VI ES :8.0 #0.001 @hey_jarvies

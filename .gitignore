@@ -7,3 +7,5 @@ local.properties
 *.jks
 Nova-explained.wav
 Nova-progress-report.pdf
+nova-signing/
+*.keystore

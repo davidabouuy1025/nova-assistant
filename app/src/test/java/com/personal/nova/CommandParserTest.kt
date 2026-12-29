@@ -281,4 +281,16 @@ class CommandParserTest {
         assertEquals("911", Numbers.phoneNumber("nine one one"))
         assertEquals(null, Numbers.phoneNumber("one direction"))
     }
+
+    /** What the speech model really wrote for recordings of these commands. */
+    @Test fun understandsTheSpeechModelsHabits() {
+        for ((heard, meant) in listOf(
+            "Turned on the flashlight." to "turn on the flashlight", "turned off Wi-Fi" to "turn off wifi", "Turned on the flashlight and open the camera." to "turn on the flashlight and open the camera",
+            "set in a larm for 7:30am." to "set an alarm for seven thirty am", "said in a larm for seven.30 a.m." to "set an alarm for seven thirty am",
+            "setting alarm for seven:30am." to "set an alarm for seven thirty am", "Set an alarm for 7.30 p.m." to "set an alarm for seven thirty pm",
+            "stopped crime from using my location." to "stop chrome from using my location", "Set the volume to 50%." to "set the volume to fifty percent",
+            "Remind me to by milk in 20 minutes." to "remind me to buy milk in twenty minutes", "one time is it?" to "what time is it", "Call mom!" to "call mom",
+            "read my owner vacations." to "read my notifications", "could read my owner vacations" to "read my notifications", "at a timer for ten minutes" to "set a timer for ten minutes", "set a volume to this fifty percent." to "set the volume to fifty percent",
+        )) assertEquals(heard, parser.parseAll(meant), parser.parseAll(heard))
+    }
 }
