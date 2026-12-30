@@ -70,4 +70,4 @@ Only words go to Claude, never sound.
 
 - Install this on the phone: `Nova-2.3.apk`
 - Run the tests from the `nova-assistant` folder: `.\gradlew.bat testDebugUnitTest`
-- The latest code is on the git branch `nova-2.0`.
+- The latest code is on the git branch `main`.
